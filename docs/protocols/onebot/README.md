@@ -110,7 +110,7 @@ OneBot 只上传来源 bridge 已提供的数据，按实际内容识别 PNG/JPE
 
 ## IRC 合并转发临时频道
 
-收到原生 `forward` 段后，通过 [`get_forward_msg`](https://github.com/botuniverse/onebot-11/blob/master/api/public.md#get_forward_msg-获取合并转发消息) 的字符串参数 `id` 读取内容。支持官方 `message` / `node` 数组，以及 NapCat 实际返回的 `messages` 消息对象数组。嵌套转发优先展开 `data.content` 中已有的消息，缺少内联内容时才按 ID 查询：NapCat 的内层 ID 不一定能用于 API。也支持内联 `node` 节点。CQ 字符串和消息段数组均可识别；转义后的 CQ 文字不会触发读取。
+收到原生 `forward` 段后，通过 [`get_forward_msg`](https://github.com/botuniverse/onebot-11/blob/master/api/public.md#get_forward_msg-获取合并转发消息) 读取内容。一次请求同时提供字符串参数 `id` 和 `message_id`，兼容标准 OneBot、NapCat 和 [LuckyLilliaBot / LLOneBot](https://api.luckylillia.com/api-159742006.md)。支持官方 `message` / `node` 数组，以及 `messages` 消息对象数组；后者兼容 NapCat 的 `message` / `user_id` 和 LLBot 的 `content` / `sender.user_id` 字段。嵌套转发优先展开 `data.content` 中已有的消息，缺少内联内容时才按 ID 查询：NapCat 的内层 ID 不一定能用于 API。也支持内联 `node` 节点。CQ 字符串和消息段数组均可识别；转义后的 CQ 文字不会触发读取。
 
 主频道默认显示 `[查看合并转发：/join #mb-forward-… 随机密码]`。在对应的 `[irc.local]` 配置 `ForwardChannelURL = "irc://irc.example.com"` 后，显示 `[查看合并转发：irc://irc.example.com/#mb-forward-…?随机密码]`。每个 IRC 桥可分别指定对外地址，与 matterbridge 连接使用的 `Server` 和 `UseTLS` 独立，适用于反向代理；公开入口使用 TLS 时填写 `ircs://`，也可显式指定端口（如 `ircs://irc.example.com:6697`）。只填写协议、主机和可选端口，不带频道或密码。链接打开及自动传入密码取决于 IRC 客户端支持；也可在对应网络手动执行 `/join 频道 密码`。
 

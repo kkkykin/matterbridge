@@ -73,7 +73,8 @@ func InlineForward(content json.RawMessage) ([]ForwardNode, error) {
 }
 
 func (c *Client) ForwardMessage(ctx context.Context, id string) ([]ForwardNode, error) {
-	data, err := c.Call(ctx, "get_forward_msg", map[string]string{"id": id})
+	// Standard OneBot uses id; LLBot documents the same resource as message_id.
+	data, err := c.Call(ctx, "get_forward_msg", map[string]string{"id": id, "message_id": id})
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +87,16 @@ func decodeForward(data json.RawMessage) ([]ForwardNode, error) {
 			Type string      `json:"type"`
 			Data ForwardNode `json:"data"`
 		} `json:"message"`
-		Messages []Event `json:"messages"` // NapCat returns full message objects.
+		Messages []struct {
+			UserID  ID              `json:"user_id"`
+			Message json.RawMessage `json:"message"` // NapCat
+			Content json.RawMessage `json:"content"` // LLBot
+			Sender  struct {
+				UserID   ID     `json:"user_id"`
+				Nickname string `json:"nickname"`
+				Card     string `json:"card"`
+			} `json:"sender"`
+		} `json:"messages"`
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
 		return nil, err
@@ -102,11 +112,19 @@ func decodeForward(data json.RawMessage) ([]ForwardNode, error) {
 		}
 	case result.Messages != nil:
 		for _, message := range result.Messages {
+			content := message.Message
+			if len(content) == 0 || bytes.Equal(bytes.TrimSpace(content), []byte("null")) {
+				content = message.Content
+			}
+			userID := message.UserID
+			if userID == 0 {
+				userID = message.Sender.UserID
+			}
 			name := message.Sender.Card
 			if name == "" {
 				name = message.Sender.Nickname
 			}
-			nodes = append(nodes, ForwardNode{UserID: message.UserID, Nickname: name, Content: message.Message})
+			nodes = append(nodes, ForwardNode{UserID: userID, Nickname: name, Content: content})
 		}
 	default:
 		return nil, fmt.Errorf("OneBot forward response missing message")
