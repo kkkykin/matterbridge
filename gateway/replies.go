@@ -76,11 +76,15 @@ func (gw *Gateway) replyForDestination(message *config.Message, destination *bri
 
 // Keep the scoped mapping isolated from upstream threading for other protocols.
 func (gw *Gateway) prepareReply(source, message *config.Message, destination *bridge.Bridge, channel *config.ChannelInfo) {
-	if destination.Protocol == onebotProtocol || destination.Protocol == ircProtocol || source.Protocol == onebotProtocol || source.Protocol == ircProtocol {
+	if scopedReplyProtocol(destination.Protocol) || scopedReplyProtocol(source.Protocol) {
 		message.ParentID, message.Quote = gw.replyForDestination(source, destination, channel)
 	}
 
-	if destination.Protocol != onebotProtocol && destination.Protocol != ircProtocol && message.Quote != nil && (!destination.GetBool("PreserveThreading") || !message.ParentValid()) {
+	if !scopedReplyProtocol(destination.Protocol) && message.Quote != nil && (!destination.GetBool("PreserveThreading") || !message.ParentValid()) {
 		message.Text = helper.QuotePrefix(message.Quote) + message.Text
 	}
+}
+
+func scopedReplyProtocol(protocol string) bool {
+	return protocol == onebotProtocol || protocol == ircProtocol || protocol == "qqofficial"
 }

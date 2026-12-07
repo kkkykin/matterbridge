@@ -1,0 +1,186 @@
+package qqofficial
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/png"
+	"strings"
+	"testing"
+
+	"github.com/matterbridge-org/matterbridge/bridge/config"
+)
+
+func TestMarkdownDisabled(t *testing.T) {
+	for _, option := range []string{"", "UseMarkdown=false"} {
+		t.Run(fmt.Sprintf("config=%q", option), func(t *testing.T) {
+			q := newMockQQ(t)
+			b := newTestBridge(t, q, option)
+			q.push(t, "GROUP_MESSAGE_CREATE", testMessage("M1", "G1", "hello"))
+			received(t, b)
+			text := "@Group Alice *italic* _underlined_"
+			if _, err := b.Send(config.Message{Channel: "G1", Text: text, MentionParts: []config.MentionPart{
+				{Text: "@Group Alice", Kind: config.MentionUser, UserID: "U1", Account: b.Account, Channel: "G1"},
+				{Text: " *italic* _underlined_", Kind: config.MentionText},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			var buffer bytes.Buffer
+			if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
+				t.Fatal(err)
+			}
+			data := buffer.Bytes()
+			q.setHook(func(call apiCall) (int, any) {
+				if strings.HasSuffix(call.Path, "/files") {
+					return 200, map[string]string{"file_info": call.Body["file_name"].(string)}
+				}
+				return 0, nil
+			})
+			id, err := b.Send(config.Message{Channel: "G1", Text: text, Username: "Bob ", ParentID: "M1", Extra: map[string][]any{
+				"file":               {config.FileInfo{Name: "one.png", Data: &data}, config.FileInfo{Name: "two.png", Data: &data}},
+				"irc_media_filename": {false, false},
+			}})
+			if err != nil || id != "OUT2" {
+				t.Fatalf("native image send failed: id=%s err=%v", id, err)
+			}
+			calls := q.messages()
+			if len(calls) != 3 || calls[0].Body["msg_type"] != float64(0) || calls[0].Body["content"] != text {
+				t.Fatalf("default text changed or unexpected messages: %+v", calls)
+			}
+			for _, call := range calls {
+				if call.Body["markdown"] != nil || call.Body["msg_type"] == float64(2) {
+					t.Fatalf("Markdown emitted while disabled: %+v", call.Body)
+				}
+			}
+			for i, name := range []string{"one.png", "two.png"} {
+				body := calls[i+1].Body
+				if body["msg_type"] != float64(7) || body["media"].(map[string]any)["file_info"] != name {
+					t.Fatalf("native images lost or reordered: %+v", body)
+				}
+			}
+			if calls[1].Body["content"] != "Bob [回复 Group Alice：hello] "+text || calls[1].Body["message_reference"].(map[string]any)["message_id"] != "REFIDX_M1" || calls[2].Body["content"] != nil || calls[2].Body["message_reference"] != nil {
+				t.Fatalf("caption/reference duplicated or lost: %+v", calls)
+			}
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			uploads := 0
+			for _, call := range q.calls {
+				if strings.HasPrefix(call.Path, "/v2/media-images") {
+					t.Fatalf("Markdown material API used while disabled: %s", call.Path)
+				}
+				if strings.HasSuffix(call.Path, "/files") {
+					uploads++
+					if call.Body["file_type"] != float64(1) || call.Body["file_data"] != base64.StdEncoding.EncodeToString(data) || call.Body["srv_send_msg"] != false {
+						t.Fatalf("native image upload used incorrect type/data: %+v", call.Body)
+					}
+				}
+			}
+			if uploads != 2 {
+				t.Fatalf("native images uploaded %d times", uploads)
+			}
+		})
+	}
+}
+
+func TestPlainReplyKeepsReadableQuoteWithNativeReference(t *testing.T) {
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "")
+	q.push(t, "GROUP_MESSAGE_CREATE", testMessage("M1", "G1", "original message"))
+	received(t, b)
+	if _, err := b.Send(config.Message{Channel: "G1", Text: "reply", Username: "Bob ", ParentID: "M1"}); err != nil {
+		t.Fatal(err)
+	}
+	body := q.messages()[0].Body
+	if body["msg_type"] != float64(0) || body["content"] != "Bob [回复 Group Alice：original message] reply" || body["message_reference"].(map[string]any)["message_id"] != "REFIDX_M1" {
+		t.Fatalf("plain reply lost its readable quote or native index: %+v", body)
+	}
+}
+
+func TestPlainMentionUsesScopedMemberNickname(t *testing.T) {
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "AllowMention=[]")
+	q.push(t, "GROUP_MESSAGE_CREATE", testMessage("M1", "G1", "hello"))
+	received(t, b)
+	parts := []config.MentionPart{
+		{Text: "@Alice/qqofficial", Kind: config.MentionUser, UserID: "U1", Account: b.Account, Channel: "G1"},
+		{Text: " hi", Kind: config.MentionText},
+	}
+	for _, scenario := range []struct{ channel, text, want string }{
+		{"G1", "@Alice/qqofficial hi", "@Group Alice hi"},
+		{"G2", "@Alice/qqofficial hi", "@Alice/qqofficial hi"},
+		{"G1", "rewritten", "rewritten"},
+	} {
+		if _, err := b.Send(config.Message{Channel: scenario.channel, Text: scenario.text, MentionParts: parts}); err != nil {
+			t.Fatal(err)
+		}
+		calls := q.messages()
+		body := calls[len(calls)-1].Body
+		if body["msg_type"] != float64(0) || body["markdown"] != nil || body["content"] != scenario.want {
+			t.Fatalf("plain mention crossed a scope, used Markdown or ignored rewriting: %+v", body)
+		}
+	}
+}
+
+func TestNativeImageUploadFailurePreservesLink(t *testing.T) {
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "")
+	var buffer bytes.Buffer
+	png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	data := buffer.Bytes()
+	q.setHook(func(call apiCall) (int, any) {
+		if strings.HasSuffix(call.Path, "/files") {
+			return 403, map[string]int{"err_code": 11253}
+		}
+		return 0, nil
+	})
+	if _, err := b.Send(config.Message{Channel: "G1", Text: "picture", Extra: map[string][]any{
+		"file":               {config.FileInfo{Name: "photo.png", Data: &data, URL: "https://example.org/photo.png"}},
+		"irc_media_filename": {false},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	calls := q.messages()
+	if len(calls) != 1 || calls[0].Body["msg_type"] != float64(0) || calls[0].Body["content"] != "picture\nhttps://example.org/photo.png" {
+		t.Fatalf("native upload failure lost its plain link fallback: %+v", calls)
+	}
+}
+
+func TestNativeImagePartialFailureReturnsFirstReceipt(t *testing.T) {
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "")
+	var buffer bytes.Buffer
+	png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	data := buffer.Bytes()
+	q.setHook(func(call apiCall) (int, any) {
+		if strings.HasSuffix(call.Path, "/messages") && q.ids.Load() == 1 {
+			return 403, map[string]int{"err_code": 11253}
+		}
+		return 0, nil
+	})
+	id, err := b.Send(config.Message{Channel: "G1", Text: "photos", Extra: map[string][]any{
+		"file":               {config.FileInfo{Name: "one.png", Data: &data}, config.FileInfo{Name: "two.png", Data: &data}},
+		"irc_media_filename": {false, false},
+	}})
+	if id != "OUT1" || err == nil || len(q.messages()) != 2 {
+		t.Fatalf("partial failure hidden or retried: id=%s err=%v calls=%d", id, err, len(q.messages()))
+	}
+}
+
+func TestNativeImageChunkUploadKeepsImageType(t *testing.T) {
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "")
+	if _, err := uploadMedia(context.Background(), b.api, "G1", bytes.Repeat([]byte("x"), (5<<20)+1), "large.png", 1); err != nil {
+		t.Fatal(err)
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, call := range q.calls {
+		if strings.HasSuffix(call.Path, "/upload_prepare") || strings.HasSuffix(call.Path, "/files") {
+			if call.Body["file_type"] != float64(1) {
+				t.Fatalf("chunked image uploaded as a file: %+v", call.Body)
+			}
+		}
+	}
+}

@@ -11,10 +11,10 @@ import (
 
 var ircMentionTokens = regexp.MustCompile(`\[CQ:[^\]]*\]|(?:[a-zA-Z][a-zA-Z0-9+.-]*://|www\.)\S+|@`)
 
-// prepareMentions only renders the original OneBot body. Quotes and attachment
+// prepareMentions only renders the original QQ body. Quotes and attachment
 // descriptions are literal, and rewriting the body invalidates its hints.
 func (b *Birc) prepareMentions(msg *config.Message) {
-	if msg.Protocol != "onebot" || !b.GetBool("ReverseMention") || len(msg.MentionParts) == 0 {
+	if (msg.Protocol != "onebot" && msg.Protocol != "qqofficial") || !b.GetBool("ReverseMention") || len(msg.MentionParts) == 0 {
 		return
 	}
 	var original strings.Builder

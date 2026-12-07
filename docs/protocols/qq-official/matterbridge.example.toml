@@ -1,0 +1,32 @@
+[qqofficial.qq]
+AppID = "your-app-id"
+AppSecret = "your-app-secret"
+Sandbox = false
+# Keep plain text and native images for compatibility with older QQ clients.
+UseMarkdown = false
+RemoteNickFormat = "[{PROTOCOL}] <{NICK}> "
+PreserveThreading = true
+AllowMention = ["users"]
+# Set to 50 only when the developer's group role qualifies for the higher limit.
+PassiveReplyLimit = 5
+
+[irc.local]
+Server = "irc.example.com:6697"
+UseTLS = true
+Nick = "matterbridge"
+UseRelayMsg = true
+RemoteNickFormat = "{NICK}/{PROTOCOL}"
+ReverseMention = true
+BotMentionTarget = "alice"
+
+[[gateway]]
+name = "irc-qq"
+enable = true
+
+[[gateway.inout]]
+account = "irc.local"
+channel = "#qq"
+
+[[gateway.inout]]
+account = "qqofficial.qq"
+channel = "actual-group-openid"

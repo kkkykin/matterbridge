@@ -25,7 +25,7 @@ func newIRCNickMentions() *ircNickMentions {
 // Record the final, sanitized RELAYMSG nickname and its source identity.
 func (r *ircNickMentions) remember(msg config.Message) {
 	user := nickMentionUser{}
-	if msg.Protocol == "onebot" && msg.UserID != "" && msg.SourceChannel != "" {
+	if (msg.Protocol == "onebot" || msg.Protocol == "qqofficial") && msg.UserID != "" && msg.SourceChannel != "" {
 		user = nickMentionUser{msg.Account, msg.SourceChannel, msg.UserID}
 	}
 	key := nickMentionKey{strings.ToLower(msg.Channel), strings.ToLower(norm.NFC.String(msg.Username))}
