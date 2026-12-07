@@ -442,10 +442,15 @@ func TestGatewayResumeAndShutdown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("gateway did not reconnect")
 	}
-	q.push(t, "GROUP_MESSAGE_CREATE", testMessage("M1", "G1", "hello"))
-	q.push(t, "GROUP_MESSAGE_CREATE", testMessage("M2", "G1", "after resume"))
-	if got := received(t, b); got.ID != "M2" {
-		t.Fatalf("resume replay was not deduplicated: %+v", got)
+	replayed := testMessage("M1", "G1", "hello")
+	replayed.Scene.Ext = []string{"msg_idx=REFIDX_resumed"}
+	q.push(t, "GROUP_MESSAGE_CREATE", replayed)
+	after := testMessage("M2", "G1", "after resume")
+	after.Type = 103
+	after.Scene.Ext = append(after.Scene.Ext, "ref_msg_idx=REFIDX_resumed")
+	q.push(t, "GROUP_MESSAGE_CREATE", after)
+	if got := received(t, b); got.ID != "M2" || got.ParentID != "M1" || got.Quote == nil || got.Quote.Text != "hello" {
+		t.Fatalf("resume replay was duplicated or lost its reference: %+v", got)
 	}
 	if err := b.Disconnect(); err != nil {
 		t.Fatal(err)

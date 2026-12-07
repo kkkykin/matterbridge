@@ -149,9 +149,11 @@ channel="G1"
 	if body["message_reference"].(map[string]any)["message_id"] != "REFIDX_M1" {
 		t.Fatalf("IRC reply did not use official reference index: %+v", body)
 	}
-	push("M2", 3, "QQ reply", map[string]any{"message_type": 103, "message_scene": map[string]any{"ext": []string{"msg_idx=REFIDX_M2", "ref_msg_idx=REFIDX_M1"}}})
+	// A duplicate dispatch can add another index for the same QQ message.
+	push("M1", 3, "<@BOT> hi @Bob", map[string]any{"message_scene": map[string]any{"ext": []string{"msg_idx=REFIDX_M1_replayed"}}})
+	push("M2", 4, "QQ reply", map[string]any{"message_type": 103, "message_scene": map[string]any{"ext": []string{"msg_idx=REFIDX_M2", "ref_msg_idx=REFIDX_M1_replayed"}}})
 	assertIRCReply(t, replyIRCMessage(t, irc, "QQ reply"), parent)
-	push("M3", 4, "", map[string]any{"message_type": 102, "msg_elements": []map[string]any{
+	push("M3", 5, "", map[string]any{"message_type": 102, "msg_elements": []map[string]any{
 		{"content": "first node", "author": map[string]string{"username": "First"}},
 		{"msg_elements": []map[string]any{{"content": "nested node", "author": map[string]string{"username": "Second"}}}},
 	}})
@@ -169,7 +171,7 @@ channel="G1"
 	}
 	irc.send(t, "PART "+match[1]+"\r\n")
 	rendered := "[群聊的聊天记录]\n=== 消息 1 ===\n[消息内容] rendered first\n[发送者] Rendered Author\n\n=== 消息 2 ===\n[消息内容] rendered second\n[发送者] Other Author\n\n=== 消息 3 ===\n[消息内容] rendered first\n[发送者] Rendered Author\n\n=== 消息 4 ===\n[消息内容] rendered second\n[发送者] Other Author\n"
-	push("M4", 5, rendered, map[string]any{"message_type": 102})
+	push("M4", 6, rendered, map[string]any{"message_type": 102})
 	line = irc.wait(t, func(line string) bool {
 		return strings.Contains(line, " PRIVMSG #qq ") && strings.Contains(line, "查看合并转发")
 	})

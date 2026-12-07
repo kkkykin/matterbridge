@@ -62,15 +62,22 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 		b.rememberName(incoming.Group, mention)
 	}
 	key := messageKey{incoming.Group, incoming.ID}
-	if record, ok := b.records.Get(key); ok && record.outgoing {
+	record, _ := b.records.Get(key)
+	if record != nil && record.outgoing {
+		b.rememberReference(key, record, sceneValue(incoming, "msg_idx"))
 		return config.Message{}, false
 	}
 	if incoming.Author.id() == state.selfID || incoming.Author.Bot {
 		// Official IDs can be unavailable before a whitelist-only state lookup.
 		// Ignore bot authors to prevent even an early, unconfirmed self echo looping.
+		// Keep its index: an own echo can arrive before the REST receipt.
+		b.rememberReference(key, record, sceneValue(incoming, "msg_idx"))
 		return config.Message{}, false
 	}
 	if seen, ok := b.seen.Get(key); ok && time.Since(seen) < time.Hour {
+		b.rememberReference(key, record, sceneValue(incoming, "msg_idx"))
+		b.Log.WithField("has_reference_index", isRef(sceneValue(incoming, "msg_idx"))).
+			Debug("QQ official duplicate message indexed")
 		return config.Message{}, false
 	}
 	b.rememberName(incoming.Group, incoming.Author)
@@ -107,11 +114,9 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 		message.Timestamp = at
 	}
 	ref := sceneValue(incoming, "ref_msg_idx")
+	lookup := ""
 	if incoming.Type == 103 || ref != "" {
-		message.ParentID = ref
-		if parent, ok := b.refs.Get(messageKey{incoming.Group, ref}); ok {
-			message.ParentID = parent
-		}
+		message.ParentID, lookup = b.parentMessage(incoming.Group, ref)
 		var text strings.Builder
 		for _, element := range incoming.Elements {
 			if text.Len() != 0 {
@@ -147,12 +152,12 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 		return config.Message{}, false
 	}
 	b.seen.Add(key, time.Now())
-	record := &messageRecord{at: at, ref: sceneValue(incoming, "msg_idx"), quote: helper.QuotePreview(message.ID, message.Username, message.Text)}
+	record = &messageRecord{at: at, ref: sceneValue(incoming, "msg_idx"), quote: helper.QuotePreview(message.ID, message.Username, message.Text)}
 	b.records.Add(key, record)
-	if isRef(record.ref) {
-		b.refs.Add(messageKey{incoming.Group, record.ref}, message.ID)
-	}
+	b.rememberReference(key, record, record.ref)
 	b.Log.WithField("message_id", message.ID).WithField("has_reference_index", isRef(record.ref)).
+		WithField("reference_lookup", lookup).
+		WithField("reference_cache_entries", b.refs.Len()).
 		Debug("QQ official incoming message indexed")
 	state.contexts = append(state.contexts, message.ID)
 	if len(state.contexts) > 20 {
