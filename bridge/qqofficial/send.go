@@ -15,7 +15,8 @@ import (
 	"github.com/matterbridge-org/matterbridge/bridge/helper"
 )
 
-var outgoingTokens = regexp.MustCompile(`\[CQ:[^\]]*\]|(?:[a-zA-Z][a-zA-Z0-9+.-]*://|www\.)\S+|<[^>]*>|@`)
+var outgoingTokens = regexp.MustCompile(`\[CQ:[^\]]*\]|(?:[a-zA-Z][a-zA-Z0-9+.-]*://|www\.)\S+|<[^>]*>|@\{[^}]*\}|@`)
+var explicitOpenID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 func escapeMarkdown(text string) string {
 	text = html.EscapeString(cleanText(text))
@@ -87,20 +88,30 @@ func parseMentions(text string, names map[string]string, users, everyone bool) [
 	last := 0
 	for _, location := range outgoingTokens.FindAllStringIndex(text, -1) {
 		start, end := location[0], location[1]
-		if start < last || text[start:end] != "@" || !mentionStart(text[:start]) {
+		token := text[start:end]
+		if start < last || !strings.HasPrefix(token, "@") || !mentionStart(text[:start]) {
 			continue
 		}
 		length, id := 0, ""
 		tail := text[end:]
+		if token != "@" {
+			// An explicit ID needs no cached identity. "all" remains reserved
+			// for the separately permitted everyone mention.
+			openid := token[2 : len(token)-1]
+			if !users || openid == "all" || !explicitOpenID.MatchString(openid) || !mentionEnd(tail) {
+				continue
+			}
+			id = openid
+		}
 		for _, name := range []string{"全体成员", "all"} {
-			if strings.HasPrefix(tail, name) && mentionEnd(tail[len(name):]) {
+			if id == "" && strings.HasPrefix(tail, name) && mentionEnd(tail[len(name):]) {
 				length = len(name)
 				if everyone {
 					id = "all"
 				}
 			}
 		}
-		if length == 0 && users {
+		if id == "" && length == 0 && users {
 			for name, openid := range names {
 				if len(name) > length && strings.HasPrefix(tail, name) && mentionEnd(tail[len(name):]) {
 					length, id = len(name), openid

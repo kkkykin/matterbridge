@@ -7,11 +7,107 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 )
+
+func TestExplicitOpenIDMentionsWithoutCachedMembers(t *testing.T) {
+	for _, scenario := range []struct {
+		options string
+		native  bool
+	}{
+		{"UseMarkdown=true", true},
+		{"", false},
+		{"UseMarkdown=true\nAllowMention=[]", false},
+		{"UseMarkdown=true\nAllowMention=['everyone']", false},
+	} {
+		t.Run(scenario.options, func(t *testing.T) {
+			q := newMockQQ(t)
+			b := newTestBridge(t, q, scenario.options)
+			const openid = "7A3B9C1D5E2F4A6B8C0D1E3F5A7B9C2D"
+			text := "@{LITERAL} @{" + openid + "} hi"
+			id, err := b.Send(config.Message{Channel: "G1", Text: text, Username: "@{PREFIX} ",
+				MentionParts: []config.MentionPart{
+					{Text: "@{LITERAL} ", Kind: config.MentionLiteral},
+					{Text: "@{" + openid + "} hi", Kind: config.MentionText},
+				},
+				Quote: &config.MessageQuote{Username: "@{QUOTEAUTHOR}", Text: "@{QUOTE}"},
+				Extra: map[string][]any{"file": {config.FileInfo{Name: "@{FILE}.txt", Comment: "@{COMMENT}"}}},
+			})
+			if err != nil || id != "OUT1" {
+				t.Fatalf("cold send failed: id=%s err=%v", id, err)
+			}
+			calls := q.messages()
+			if len(calls) != 1 || calls[0].Body["msg_id"] != nil {
+				t.Fatalf("explicit mention required an incoming message: %+v", calls)
+			}
+			body := calls[0].Body
+			content, _ := body["content"].(string)
+			if scenario.native {
+				md, ok := body["markdown"].(map[string]any)
+				if !ok || body["msg_type"] != float64(2) || body["content"] != nil {
+					t.Fatalf("explicit openid did not use Markdown: %+v", body)
+				}
+				content, _ = md["content"].(string)
+				if strings.Count(content, "<qqbot-at-user") != 1 || !strings.Contains(content, `<qqbot-at-user id="`+openid+`" /> hi`) {
+					t.Fatalf("explicit openid lost or literal fields became mentions: %s", content)
+				}
+			} else if body["msg_type"] != float64(0) || body["markdown"] != nil || !strings.Contains(content, text) {
+				t.Fatalf("explicit mention bypassed Markdown/AllowMention settings: %+v", body)
+			}
+			for _, literal := range []string{"@{LITERAL}", "@{PREFIX}", "@{QUOTEAUTHOR}", "@{QUOTE}", "@{FILE}", "@{COMMENT}"} {
+				if !strings.Contains(content, literal) {
+					t.Fatalf("literal field changed: %s missing in %s", literal, content)
+				}
+			}
+		})
+	}
+}
+
+func TestExplicitOpenIDMentionParsing(t *testing.T) {
+	for _, scenario := range []struct {
+		text string
+		ids  []string
+	}{
+		{"@{OPENID} hi", []string{"OPENID"}},
+		{"（@{A1_b-C}），@{SECOND}.", []string{"A1_b-C", "SECOND"}},
+		{"@{OPENID} @Bob", []string{"OPENID", "KNOWN"}},
+		{"@{" + strings.Repeat("A", 128) + "}", []string{strings.Repeat("A", 128)}},
+		{"@OPENID", nil},
+		{"word@{OPENID}", nil},
+		{"@{OPENID}suffix", nil},
+		{"@{}", nil},
+		{"@{OPENID", nil},
+		{"@{two words}", nil},
+		{"@{昵称}", nil},
+		{"@{OPEN/ID}", nil},
+		{"@{OPEN\"ID}", nil},
+		{"@{{OPENID}}", nil},
+		{"@{@{OPENID}}", nil},
+		{"@{" + strings.Repeat("A", 129) + "}", nil},
+		{"@{all}", nil},
+		{"https://example.org/@{OPENID} www.example.org/@{OPENID}", nil},
+		{"[CQ:at,qq=@{OPENID}] <tag value=\"@{OPENID}\">", nil},
+	} {
+		t.Run(scenario.text, func(t *testing.T) {
+			parts := parseMentions(scenario.text, map[string]string{"Bob": "KNOWN"}, true, true)
+			var ids []string
+			var original strings.Builder
+			for _, part := range parts {
+				original.WriteString(part.Text)
+				if part.Kind == config.MentionUser {
+					ids = append(ids, part.UserID)
+				}
+			}
+			if original.String() != scenario.text || !reflect.DeepEqual(ids, scenario.ids) {
+				t.Fatalf("mention parsing changed text or targets: text=%q ids=%v want=%v", original.String(), ids, scenario.ids)
+			}
+		})
+	}
+}
 
 func TestMarkdownDisabled(t *testing.T) {
 	for _, option := range []string{"", "UseMarkdown=false"} {

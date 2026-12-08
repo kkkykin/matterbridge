@@ -52,6 +52,7 @@ Ergo 的 `UseRelayMsg=true` 需要机器人获得频道 `+o` 或相应服务端�
 | 文本、Unicode、IRC `/me` | 文本；动作带 `*` 前缀 |
 | `@群内昵称` / `@用户名` | 默认保留文字；启用 Markdown 后按目标群已见事件中的名字匹配，唯一匹配时发送原生提及 |
 | IRC `@虚拟昵称` 或行首 `虚拟昵称:` | 默认按目标群已见身份转为 `@群内昵称` 文字；启用 Markdown 后发送原生提及 |
+| IRC `@{member_openid}` | 启用 Markdown 且允许用户提及时，直接按指定成员 openid 发送原生提及，无需昵称缓存 |
 | QQ 原生 @机器人 | 可用 IRC 的 `ReverseMention` / `BotMentionTarget` 提醒固定 IRC nick |
 | QQ / IRCv3 回复 | 沿用按账号、群隔离的 gateway 映射，并转换官方 `REFIDX_` 引用索引；关闭 Markdown 时始终附带文字引用摘要 |
 | 已有数据的 PNG/JPEG/GIF/WebP 图片，单张不超过 10 MiB | 默认上传为原生图片；启用 Markdown 后上传官方素材，按实际像素填写宽高，正文和多张图片组合为一条 Markdown，成功后清理素材 |
@@ -61,6 +62,8 @@ Ergo 的 `UseRelayMsg=true` 需要机器人获得频道 `+o` 或相应服务端�
 | 事件内聊天记录（`message_type=102`） | 有界展开已下发的嵌套内容，复用 IRC 合并转发临时阅读频道 |
 
 直接按 QQ 号提及不受支持；官方成员 openid 无法自动还原成 QQ 号。名字缺失、重名、未见过或目标群不一致时保留文字。正文、用户名、引用、文件名中手写的官方标签和 CQ 代码不会被当成原生操作执行。
+
+已知成员 openid 时，可在 IRC 正文中输入 `@{7A3B9C1D5E2F4A6B8C0D1E3F5A7B9C2D} 看一下`（示例 ID，请替换为目标成员的实际值）。需开启 `UseMarkdown=true`，且 `AllowMention` 包含 `"users"`（默认允许）。必须使用当前机器人在目标群取得的 `member_openid`；此语法无需该成员在本次启动后发言，成员是否有效由 QQ API 校验。括号内允许 1–128 个英文字母、数字、`_` 或 `-`，`all` 为保留值，`@{all}` 保留文字；@全体成员继续使用 `@all` 或 `@全体成员`。前后边界沿用昵称提及的空白或标点规则，URL、CQ 代码、用户名、引用及附件说明中的该写法保留文字。此功能只绕过昵称缓存，冷启动发送仍需群内允许机器人主动发言。
 
 官方 [文本交互](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html) 仅支持在 Markdown 群消息中原生提及单个成员。`UseMarkdown=false` 下的 `@昵称` 是普通文字，不会触发提及提醒。旧版 QQ 可能不展示原生引用框，因此默认模式始终保留可读摘要。
 

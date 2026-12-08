@@ -116,6 +116,20 @@ channel="G1"
 	waitLog(t, process.logPath, "QQ official gateway online", 1)
 	irc.send(t, "MODE #qq +o qq-bridge\r\n")
 	irc.wait(t, func(line string) bool { return strings.Contains(line, " MODE #qq +o qq-bridge") })
+	// Explicit IDs must survive IRC parsing before any QQ identity is cached.
+	irc.send(t, "PRIVMSG #qq :@{OPENID_UNSEEN} cold mention\r\n")
+	body := receive(t, requests)
+	if useMarkdown {
+		md, ok := body["markdown"].(map[string]any)
+		if !ok || body["msg_type"] != float64(2) || !strings.Contains(md["content"].(string), `<qqbot-at-user id="OPENID_UNSEEN" /> cold mention`) {
+			t.Fatalf("explicit openid did not survive IRC forwarding: %+v", body)
+		}
+	} else if body["markdown"] != nil || body["msg_type"] != float64(0) || !strings.Contains(body["content"].(string), "@{OPENID_UNSEEN} cold mention") {
+		t.Fatalf("default explicit mention did not remain plain text: %+v", body)
+	}
+	if body["msg_id"] != nil {
+		t.Fatalf("cold explicit mention used an incoming context: %+v", body)
+	}
 	push := func(id string, seq int, content string, extra map[string]any) {
 		body := map[string]any{"id": id, "group_openid": "G1", "content": content,
 			"timestamp": time.Now().Format(time.RFC3339Nano), "author": map[string]any{"id": "U1", "username": "Alice", "member_nickname": "张三"},
@@ -132,7 +146,7 @@ channel="G1"
 	}
 	parent, _ := got.Tags.Get("msgid")
 	irc.send(t, "PRIVMSG #qq :@"+got.Source.Name+" hello\r\n")
-	body := receive(t, requests)
+	body = receive(t, requests)
 	if useMarkdown {
 		markdown := body["markdown"].(map[string]any)["content"].(string)
 		if !strings.Contains(markdown, `<qqbot-at-user id="U1" /> hello`) {
