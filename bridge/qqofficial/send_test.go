@@ -109,6 +109,72 @@ func TestExplicitOpenIDMentionParsing(t *testing.T) {
 	}
 }
 
+func TestMarkdownHeadingMessages(t *testing.T) {
+	const document = "# 标题\n**粗体** [链接](https://example.org/a?q=1&b=2 \"说明\")\n`code`"
+	for _, scenario := range []struct {
+		name, options, text, username, wantMarkdown string
+	}{
+		{name: "default", text: document},
+		{name: "disabled", options: "UseMarkdown=false", text: document},
+		{name: "enabled", options: "UseMarkdown=true", text: document, wantMarkdown: document},
+		{name: "nickname prefix", options: "UseMarkdown=true", text: document, username: "Bob *IRC* ", wantMarkdown: "Bob \\*IRC\\* \n" + document},
+		{name: "CRLF", options: "UseMarkdown=true", text: "# 标题\r\n正文", wantMarkdown: "# 标题\n正文"},
+		{name: "single line", options: "UseMarkdown=true", text: "# 标题"},
+		{name: "heading after first line", options: "UseMarkdown=true", text: "正文\n# 标题"},
+		{name: "level two heading", options: "UseMarkdown=true", text: "## 标题\n正文"},
+		{name: "leading space", options: "UseMarkdown=true", text: " # 标题\n正文"},
+		{name: "missing space", options: "UseMarkdown=true", text: "#标题\n正文"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			q := newMockQQ(t)
+			b := newTestBridge(t, q, scenario.options)
+			if _, err := b.Send(config.Message{Channel: "G1", Text: scenario.text, Username: scenario.username}); err != nil {
+				t.Fatal(err)
+			}
+			calls := q.messages()
+			if len(calls) != 1 {
+				t.Fatalf("expected one message, got %+v", calls)
+			}
+			body := calls[0].Body
+			if scenario.wantMarkdown != "" {
+				md, ok := body["markdown"].(map[string]any)
+				if !ok || body["msg_type"] != float64(2) || body["content"] != nil || md["content"] != scenario.wantMarkdown || md["force_verify_image_resource"] != nil {
+					t.Fatalf("Markdown heading or formatting lost: %+v", body)
+				}
+			} else if body["msg_type"] != float64(0) || body["markdown"] != nil || body["content"] != scenario.username+scenario.text {
+				t.Fatalf("message unexpectedly used Markdown or changed text: %+v", body)
+			}
+		})
+	}
+}
+
+func TestMarkdownHeadingKeepsMentionPermissions(t *testing.T) {
+	for _, scenario := range []struct{ options, mention string }{
+		{"UseMarkdown=true", `<qqbot-at-user id="OPENID" />`},
+		{"UseMarkdown=true\nAllowMention=[]", "@{OPENID}"},
+	} {
+		t.Run(scenario.options, func(t *testing.T) {
+			q := newMockQQ(t)
+			b := newTestBridge(t, q, scenario.options)
+			if _, err := b.Send(config.Message{Channel: "G1", Text: "# 标题\n@{LITERAL} *literal* @{OPENID} **正文** <qqbot-at-everyone />",
+				MentionParts: []config.MentionPart{
+					{Text: "# 标题\n", Kind: config.MentionText},
+					{Text: "@{LITERAL} *literal*", Kind: config.MentionLiteral},
+					{Text: " @{OPENID} **正文** <qqbot-at-everyone />", Kind: config.MentionText},
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			body := q.messages()[0].Body
+			md, ok := body["markdown"].(map[string]any)
+			want := "# 标题\n@{LITERAL} \\*literal\\* " + scenario.mention + " **正文** ＜qqbot-at-everyone />"
+			if !ok || body["msg_type"] != float64(2) || md["content"] != want {
+				t.Fatalf("Markdown heading bypassed mention permissions or changed formatting: %+v", body)
+			}
+		})
+	}
+}
+
 func TestMarkdownDisabled(t *testing.T) {
 	for _, option := range []string{"", "UseMarkdown=false"} {
 		t.Run(fmt.Sprintf("config=%q", option), func(t *testing.T) {

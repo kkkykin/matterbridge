@@ -23,6 +23,10 @@ func escapeMarkdown(text string) string {
 	return strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)", "#", "\\#", "`", "\\`", "!", "\\!", "~", "\\~").Replace(text)
 }
 
+func isMarkdownText(text string) bool {
+	return strings.HasPrefix(text, "# ") && strings.Contains(text, "\n")
+}
+
 // Platform tags in source text never become executable mentions or commands.
 func literalText(text string) string {
 	return strings.NewReplacer("<qqbot-", "＜qqbot-", "<@", "＜@").Replace(cleanText(text))
@@ -153,6 +157,7 @@ func (b *Bridge) renderBody(message config.Message) (plain, formatted string, na
 	}
 	users, everyone := b.allowedMentions()
 	names := b.memberNames(message.Channel)
+	markdownText := isMarkdownText(message.Text)
 	var rendered []config.MentionPart
 	for _, part := range parts {
 		scoped := part.Account == b.Account && part.Channel == message.Channel
@@ -179,6 +184,8 @@ func (b *Bridge) renderBody(message config.Message) (plain, formatted string, na
 			} else {
 				formatted += `<qqbot-at-user id="` + html.EscapeString(part.UserID) + `" />`
 			}
+		} else if markdownText && part.Kind == config.MentionText {
+			formatted += literalText(part.Text)
 		} else {
 			formatted += escapeMarkdown(part.Text)
 		}
@@ -197,6 +204,7 @@ func (b *Bridge) sendMessage(ctx context.Context, api *apiClient, message config
 	}
 	plain, formatted, native := b.renderBody(message)
 	useMarkdown := b.GetBool("UseMarkdown")
+	markdownText := useMarkdown && isMarkdownText(message.Text)
 	prefix := cleanText(message.Username)
 	if message.Event == config.EventUserAction {
 		prefix = "* " + prefix
@@ -217,6 +225,9 @@ func (b *Bridge) sendMessage(ctx context.Context, api *apiClient, message config
 			b.mu.Unlock()
 		}
 		prefix += helper.QuotePrefix(quote)
+	}
+	if markdownText && prefix != "" {
+		formatted = "\n" + formatted
 	}
 	plain, formatted = literalText(prefix)+plain, escapeMarkdown(prefix)+formatted
 	var pending []pendingFile
@@ -292,7 +303,7 @@ func (b *Bridge) sendMessage(ctx context.Context, api *apiClient, message config
 	plainImage := !useMarkdown && len(pending) != 0 && pending[0].image
 	if strings.TrimSpace(plain) != "" || len(images) != 0 || plainImage {
 		request := sendRequest{Type: 0, Content: plain, Reference: reference}
-		if useMarkdown && (native || len(images) != 0) {
+		if useMarkdown && (markdownText || native || len(images) != 0) {
 			request.Type, request.Content, request.Markdown = 2, "", &markdown{Content: formatted, Verify: len(images) != 0}
 		} else if plainImage {
 			request.Type, request.Media = 7, &pending[0].info
