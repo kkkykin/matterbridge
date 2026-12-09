@@ -485,9 +485,9 @@ func (b *Birc) handleNewConnection(client *girc.Client, event girc.Event) {
 	// Still-running backgrounded handlers will be simply abandoned,
 	// therefore try to make sure they won't have any active mutex locks.
 
-	i.Handlers.AddBg("PRIVMSG", b.handlePrivMsg)
+	i.Handlers.Add("PRIVMSG", b.handleIRCMessage)
 	i.Handlers.AddBg(girc.RPL_TOPICWHOTIME, b.handleTopicWhoTime)
-	i.Handlers.AddBg(girc.NOTICE, b.handleNotice)
+	i.Handlers.Add(girc.NOTICE, b.handleIRCMessage)
 	i.Handlers.AddBg(girc.JOIN, b.handleJoinPart)
 	i.Handlers.Add(girc.JOIN, b.handleJoinPartPrefix) // to handle the initial part of the MessagePrefix calculations
 	i.Handlers.AddBg(girc.PART, b.handleJoinPart)
@@ -500,7 +500,6 @@ func (b *Birc) handleNewConnection(client *girc.Client, event girc.Event) {
 	i.Handlers.Add(girc.RPL_ISUPPORT, b.handleISupportCM)  // determine casemapping value
 
 	// i.Handlers.Add(girc.CAP, b.handleCapMsgid) // TODO: add this later
-	// i.Handlers.Add(girc.CAP, b.handleCapMultiline) // TODO: add this later
 	i.Handlers.Add(girc.CAP, b.handleCapRelay) // autodetect the separator character for relaymsg
 
 	// see https://ircv3.net/specs/extensions/standard-replies

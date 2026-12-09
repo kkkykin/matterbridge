@@ -46,6 +46,7 @@ type Birc struct {
 	nickMentions                              *ircNickMentions
 	forwards                                  *ircForwards
 	media                                     *ircMedia
+	multiline                                 *ircMultiline
 
 	*bridge.Config
 }
@@ -59,6 +60,7 @@ func New(cfg *bridge.Config) bridge.Bridger {
 	b.Config = cfg
 	b.replies = newIRCReplies()
 	b.nickMentions = newIRCNickMentions()
+	b.multiline = newIRCMultiline()
 
 	b.media = newIRCMedia()
 	if !b.IsKeySet("PreserveThreading") {
@@ -257,15 +259,18 @@ func (b *Birc) Send(msg config.Message) (string, error) {
 		}
 	}
 
-	// TODO: Implement ircv3 draft/multiline capabilities.
-	// b.MessageLength will still correspond to the LINELEN token from RPL_ISUPPORT, which still defaults to 512,
-	// even when draft/multiline is enabled.  We'll also need to handle max-bytes and max-lines values for multiline
-	//
-	// For now, we'll repurpose the MessageSplit setting to hand off the whole message to girc when set to false.
-	// RELAYMSG must be split here because girc only splits PRIVMSG and NOTICE.
+	// Multiline is split at send time using negotiated limits. On legacy servers,
+	// MessageSplit=false hands the message to girc; RELAYMSG always needs our splitter.
 	msg.ID = b.outgoingReplyID(msg)
 	queued := false
-	if b.GetBool("MessageSplit") || b.GetBool("UseRelayMsg") {
+	if b.canSendMultiline(msg) {
+		if len(b.Local) >= b.MessageQueue {
+			b.Log.Debugf("flooding, dropping message (queue at %d)", len(b.Local))
+			return "", nil
+		}
+		b.Local <- msg
+		queued = true
+	} else if b.GetBool("MessageSplit") || b.GetBool("UseRelayMsg") {
 		msgLines, err := b.splitMessage(msg.Text, prefix)
 		if err != nil {
 			return "", err
@@ -516,6 +521,9 @@ func (b *Birc) getClient() (*girc.Client, error) {
 	// On Ergo, CHATHISTORY disables automatic history replay on join/reattach.
 	// Only relay live messages; do not request history or forward HistServ events.
 	i.Config.SupportedCaps["draft/chathistory"] = nil
+	i.Config.SupportedCaps[ircMultilineCap] = nil
+	// Register before CAP negotiation; girc does not export capability values.
+	i.Handlers.Add(girc.ALL_EVENTS, b.handleMultiline)
 	if b.GetBool("PreserveThreading") {
 		i.Config.SupportedCaps["echo-message"] = nil
 	}

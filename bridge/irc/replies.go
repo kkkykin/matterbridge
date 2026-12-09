@@ -160,6 +160,12 @@ func (b *Birc) outgoingReplyID(message config.Message) string {
 }
 
 func (b *Birc) sendIRCLine(line string, message config.Message) error {
+	multiline := b.canSendMultiline(message)
+	if multiline {
+		if handled, err := b.sendMultiline(line, message); handled {
+			return err
+		}
+	}
 	line = strings.TrimRight(line, "\r\n")
 	if b.GetBool("PreserveThreading") && b.i.HasCapability("message-tags") {
 		tags := girc.Tags{}
@@ -173,7 +179,7 @@ func (b *Birc) sendIRCLine(line string, message config.Message) error {
 			line = string(tags.Bytes()) + " " + line
 		}
 	}
-	if b.GetBool("MessageSplit") || b.GetBool("UseRelayMsg") {
+	if multiline || b.GetBool("MessageSplit") || b.GetBool("UseRelayMsg") {
 		return b.i.Cmd.SendRawNoSplit(line + "\r\n")
 	}
 	return b.i.Cmd.SendRaw(line)

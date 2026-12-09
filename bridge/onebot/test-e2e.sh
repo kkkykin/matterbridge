@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test the native router/bridge executable against Ergo and a OneBot fixture.
+# Test the native router/bridge executable against Ergo, OneBot and QQ official fixtures.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 project_dir="$PWD"
@@ -40,4 +40,4 @@ race_flags=()
 if [[ "${E2E_RACE:-0}" == 1 ]]; then race_flags=(-race); fi
 go build -tags "${BUILD_TAGS:-goolm}" "${race_flags[@]}" -o "$cache_dir/matterbridge" .
 export E2E_RELAY="$cache_dir/matterbridge"
-go test -race -tags "integration,${BUILD_TAGS:-goolm}" -count=1 -v -timeout 300s ./bridge/onebot/test/e2e
+go test -race -tags "integration,${BUILD_TAGS:-goolm}" -count=1 -v -timeout 420s ./bridge/onebot/test/e2e

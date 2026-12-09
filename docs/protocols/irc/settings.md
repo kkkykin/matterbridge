@@ -120,6 +120,11 @@ messages will be dropped.
 ## MessageSplit
 Split messages on `MessageLength` instead of relying on the irc library to do it.
 
+When the server supports `draft/multiline`, PRIVMSG and NOTICE use multiline
+regardless of this setting. `MessageLength` still limits each fragment; the
+server's `max-bytes` and `max-lines` limit each batch. RELAYMSG and CTCP ACTION
+keep the existing splitting behavior. See [multiline support](README.md#are-multiline-messages-supported-on-ergo).
+
 - Setting: **OPTIONAL**, **RELOADABLE**
 - Default: *true*
 - Format: *boolean*

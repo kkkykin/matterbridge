@@ -114,3 +114,5 @@ bash bridge/onebot/test-e2e.sh
 ```
 
 官方客户端测试使用本地 REST / WebSocket 模拟器，验证默认普通文字、原生图片和显式启用的 Markdown 路径。Ergo 端到端用例复用现有 OneBot 测试驱动和实际 matterbridge 可执行文件，分别验证默认关闭与启用 Markdown 的文本、RELAYMSG 提及、双向引用及聊天记录 Markdown 文件下载；不会向真实 QQ 发送消息。
+
+`TestQQOfficialMultiline` 在普通文字和 Markdown 模式下验证 IRC／QQ 双向多行消息、空行、中文长行续接、服务器字节数和行数限制，以及首批和后续批次的引用映射。覆盖 `MessageSplit` 开关、较大的 `MessageLength` 设置、RELAYMSG 回退和回声过滤，详见 [IRC multiline 支持](../irc/README.md#are-multiline-messages-supported-on-ergo)。

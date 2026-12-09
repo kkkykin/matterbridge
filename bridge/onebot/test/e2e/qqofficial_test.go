@@ -31,51 +31,7 @@ func testQQOfficialErgoBridge(t *testing.T, useMarkdown bool) {
 	irc.wait(t, func(line string) bool { return strings.Contains(line, " 001 probe ") })
 	irc.send(t, "JOIN #qq\r\n")
 	irc.wait(t, func(line string) bool { return strings.Contains(line, " 366 probe #qq ") })
-	connections := make(chan *peer, 4)
-	requests := make(chan map[string]any, 32)
-	var count atomic.Int64
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ws" {
-			conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-			client := &peer{conn: conn}
-			connections <- client
-			client.write(map[string]any{"op": 10, "d": map[string]int{"heartbeat_interval": 1000}})
-			for {
-				var event map[string]any
-				if conn.ReadJSON(&event) != nil {
-					return
-				}
-				if event["op"] == float64(2) {
-					client.write(map[string]any{"op": 0, "s": 1, "t": "READY", "d": map[string]string{"session_id": "session"}})
-				} else if event["op"] == float64(1) {
-					client.write(map[string]int{"op": 11})
-				}
-			}
-		}
-		var result any = map[string]any{}
-		switch r.URL.Path {
-		case "/token":
-			result = map[string]any{"access_token": "token", "expires_in": "7200"}
-		case "/gateway":
-			result = map[string]string{"url": strings.Replace(server.URL, "http", "ws", 1) + "/ws"}
-		case "/v2/groups/G1/messages":
-			var body map[string]any
-			if json.NewDecoder(r.Body).Decode(&body) != nil || r.Header.Get("Authorization") != "QQBot token" {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			requests <- body
-			id := fmt.Sprintf("OUT%d", count.Add(1))
-			result = map[string]any{"id": id, "ext_info": map[string]string{"ref_idx": "REFIDX_" + id}}
-		}
-		json.NewEncoder(w).Encode(result)
-	}))
-	t.Cleanup(server.Close)
+	server, connections, requests := newQQOfficialServer(t)
 	dir := t.TempDir()
 	mediaDirectory := filepath.Join(dir, "media")
 	if err := os.Mkdir(mediaDirectory, 0700); err != nil {
@@ -267,4 +223,54 @@ channel="G1"
 		t.Fatalf("rendered transcript leaked duplicates or lost attribution: %s", transcript)
 	}
 	t.Logf("PASS: UseMarkdown=%t, QQ official REST/gateway, Ergo RELAYMSG, mentions, bidirectional replies and Markdown transcript downloads", useMarkdown)
+}
+
+func newQQOfficialServer(t *testing.T) (*httptest.Server, <-chan *peer, <-chan map[string]any) {
+	t.Helper()
+	connections := make(chan *peer, 4)
+	requests := make(chan map[string]any, 32)
+	var count atomic.Int64
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws" {
+			conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			client := &peer{conn: conn}
+			connections <- client
+			client.write(map[string]any{"op": 10, "d": map[string]int{"heartbeat_interval": 1000}})
+			for {
+				var event map[string]any
+				if conn.ReadJSON(&event) != nil {
+					return
+				}
+				if event["op"] == float64(2) {
+					client.write(map[string]any{"op": 0, "s": 1, "t": "READY", "d": map[string]string{"session_id": "session"}})
+				} else if event["op"] == float64(1) {
+					client.write(map[string]int{"op": 11})
+				}
+			}
+		}
+		var result any = map[string]any{}
+		switch r.URL.Path {
+		case "/token":
+			result = map[string]any{"access_token": "token", "expires_in": "7200"}
+		case "/gateway":
+			result = map[string]string{"url": strings.Replace(server.URL, "http", "ws", 1) + "/ws"}
+		case "/v2/groups/G1/messages":
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil || r.Header.Get("Authorization") != "QQBot token" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			requests <- body
+			id := fmt.Sprintf("OUT%d", count.Add(1))
+			result = map[string]any{"id": id, "ext_info": map[string]string{"ref_idx": "REFIDX_" + id}}
+		}
+		json.NewEncoder(w).Encode(result)
+	}))
+	t.Cleanup(server.Close)
+	return server, connections, requests
 }

@@ -23,6 +23,22 @@ Password="yourpassword"
 
 ## FAQ
 
+### Are multiline messages supported on Ergo?
+
+The bridge automatically negotiates IRCv3 `draft/multiline`. Incoming batches
+become one message, preserving newlines, blank lines, long-line continuations,
+and reply metadata. Outgoing PRIVMSG and NOTICE messages use multiline when
+they contain newlines or exceed the IRC line length. This works with either
+value of `MessageSplit`; the remote nick prefix appears once per message.
+
+Each fragment still respects `MessageLength`. Larger messages are divided into
+batches within the server's `max-bytes` and `max-lines` limits; replies resolve
+to the first batch. Servers without multiline use the existing splitting behavior.
+
+Ergo does not accept RELAYMSG inside a multiline batch. With `UseRelayMsg=true`,
+incoming multiline still works and outgoing messages use the existing RELAYMSG
+splitter. Outgoing CTCP ACTION messages also retain their per-line framing.
+
 ### Does Ergo history get forwarded again when the bridge reconnects?
 
 The bridge negotiates `draft/chathistory` without requesting history. On Ergo,

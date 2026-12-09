@@ -25,7 +25,10 @@ func TestNativeReplies(t *testing.T) {
 }
 
 func testNativeReplies(t *testing.T, relay, split bool) {
-	address := startErgo(t, "ascii")
+	address := startErgo(t, "ascii", func(cfg map[string]any) {
+		// Keep this test on the legacy fragment/alias path. Multiline has its own fixture.
+		cfg["limits"].(map[string]any)["multiline"].(map[string]any)["max-bytes"] = 0
+	})
 	nickFormat := "[{PROTOCOL}] <{NICK}> "
 	if relay {
 		nickFormat = "{USERID}/{PROTOCOL}"
