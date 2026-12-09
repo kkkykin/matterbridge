@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -89,6 +90,8 @@ APIURL=%q
 TokenURL=%q
 RemoteNickFormat="[{PROTOCOL}] <{NICK}> "
 RenderedForwardCopies=2
+EventDumpAllMessages=true
+EventDumpDirectory=%q
 [irc.local]
 Server=%q
 Nick="qq-bridge"
@@ -106,8 +109,8 @@ channel="#qq"
 [[gateway.inout]]
 account="qqofficial.qq"
 channel="G1"
-`, markdownOption, server.URL, server.URL+"/token", address)))
-	process := start(t, dir, "official-matterbridge", requiredEnv(t, "E2E_RELAY"), "-conf", path)
+`, markdownOption, server.URL, server.URL+"/token", filepath.Join(dir, "qq-events"), address)))
+	process := start(t, dir, "official-matterbridge", requiredEnv(t, "E2E_RELAY"), "-debug", "-conf", path)
 	client := receive(t, connections)
 	t.Cleanup(func() { client.conn.Close() })
 	irc.wait(t, func(line string) bool {
@@ -167,7 +170,44 @@ channel="G1"
 	push("M1", 3, "<@BOT> hi @Bob", map[string]any{"message_scene": map[string]any{"ext": []string{"msg_idx=REFIDX_M1_replayed"}}})
 	push("M2", 4, "QQ reply", map[string]any{"message_type": 103, "message_scene": map[string]any{"ext": []string{"msg_idx=REFIDX_M2", "ref_msg_idx=REFIDX_M1_replayed"}}})
 	assertIRCReply(t, replyIRCMessage(t, irc, "QQ reply"), parent)
-	push("M3", 5, "", map[string]any{"message_type": 102, "msg_elements": []map[string]any{
+	// A quote can use an unseen index and omit the parent's native mention.
+	quoteText := "First diagnostic paragraph.\n\nSecond diagnostic paragraph."
+	push("diagnostic-parent", 5, "<@U2> "+quoteText, map[string]any{"mentions": []map[string]any{{"id": "U2", "username": "Charlie"}}})
+	replyIRCMessage(t, irc, "First diagnostic paragraph.")
+	replyIRCMessage(t, irc, "Second diagnostic paragraph.")
+	push("diagnostic-reply", 6, "diagnostic reply", map[string]any{
+		"message_type":  103,
+		"message_scene": map[string]any{"ext": []string{"msg_idx=REFIDX_diagnostic_reply", "ref_msg_idx=REFIDX_unseen_parent"}},
+		"msg_elements":  []map[string]any{{"content": quoteText}},
+	})
+	quoteReply := replyIRCMessage(t, irc, "diagnostic reply")
+	if _, native := quoteReply.Tags.Get("+draft/reply"); native || !strings.Contains(quoteReply.Last(), "[回复：") {
+		t.Fatalf("unknown index must keep the quote fallback: %s", quoteReply.String())
+	}
+	waitLog(t, process.logPath, "QQ official reply reference lookup", 2)
+	waitLog(t, process.logPath, `reply_reference_index="REFIDX_unseen_parent"`, 1)
+	files, err := filepath.Glob(filepath.Join(dir, "qq-events", "qq-event-*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured := make(map[string]bool)
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Data struct{ ID string } `json:"d"`
+		}
+		if err := json.Unmarshal(raw, &event); err != nil {
+			t.Fatal(err)
+		}
+		captured[event.Data.ID] = true
+	}
+	if !captured["diagnostic-parent"] || !captured["diagnostic-reply"] {
+		t.Fatalf("raw original/reply events missing: %+v", captured)
+	}
+	push("M3", 7, "", map[string]any{"message_type": 102, "msg_elements": []map[string]any{
 		{"content": "first node", "author": map[string]string{"username": "First"}},
 		{"msg_elements": []map[string]any{{"content": "nested node", "author": map[string]string{"username": "Second"}}}},
 	}})
@@ -185,7 +225,7 @@ channel="G1"
 	}
 	irc.send(t, "PART "+match[1]+"\r\n")
 	rendered := "[群聊的聊天记录]\n=== 消息 1 ===\n[消息内容] rendered first\n[发送者] Rendered Author\n\n=== 消息 2 ===\n[消息内容] rendered second\n[发送者] Other Author\n\n=== 消息 3 ===\n[消息内容] rendered first\n[发送者] Rendered Author\n\n=== 消息 4 ===\n[消息内容] rendered second\n[发送者] Other Author\n"
-	push("M4", 6, rendered, map[string]any{"message_type": 102})
+	push("M4", 8, rendered, map[string]any{"message_type": 102})
 	line = irc.wait(t, func(line string) bool {
 		return strings.Contains(line, " PRIVMSG #qq ") && strings.Contains(line, "查看合并转发")
 	})

@@ -6,10 +6,18 @@ func (b *Bridge) rememberReference(key messageKey, record *messageRecord, ref st
 	if !isRef(ref) {
 		return
 	}
+	previous := ""
 	if record != nil {
+		previous = record.ref
 		record.ref = ref
 	}
 	b.refs.Add(messageKey{key.group, ref}, key.id)
+	if record == nil || previous != ref {
+		b.Log.WithField("group_openid", key.group).WithField("message_id", key.id).
+			WithField("previous_reference_index", previous).WithField("message_reference_index", ref).
+			WithField("reference_cache_entries", b.refs.Len()).
+			Debug("QQ official reference index updated")
+	}
 }
 
 // Called with b.mu held. Records and indexes have independent LRU recency:

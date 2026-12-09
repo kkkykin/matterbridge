@@ -9,6 +9,27 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// Called with b.mu held. Log protocol metadata without matching quoted text
+// or exposing authentication fields from message_scene.ext.
+func (b *Bridge) logReplyReference(message groupMessage, parent, lookup string) {
+	if !b.Log.Logger.IsLevelEnabled(logrus.DebugLevel) {
+		return
+	}
+	elements := make([]map[string]any, 0, len(message.Elements))
+	for _, element := range message.Elements {
+		elements = append(elements, map[string]any{
+			"msg_idx": element.Index, "author_id": element.Author.id(), "message_type": element.Type,
+			"content_bytes": len(element.Content), "attachments": len(element.Attachments), "nested_elements": len(element.Elements),
+		})
+	}
+	b.Log.WithFields(logrus.Fields{
+		"group_openid": message.Group, "message_id": message.ID, "message_type": message.Type,
+		"message_reference_index": sceneValue(message, "msg_idx"), "reply_reference_index": sceneValue(message, "ref_msg_idx"),
+		"parent_message_id": parent, "reference_lookup": lookup, "reply_elements": elements,
+		"reference_cache_entries": b.refs.Len(), "message_cache_entries": b.records.Len(),
+	}).Debug("QQ official reply reference lookup")
+}
+
 // Optional local snapshots help compare actual platform events with its schemas.
 // Authentication fields are removed; file names never include platform IDs.
 func (b *Bridge) snapshotEvent(event payload) {
@@ -21,7 +42,8 @@ func (b *Bridge) snapshotEvent(event payload) {
 		return
 	}
 	content, _ := data["content"].(string)
-	if !strings.HasPrefix(content, "[群聊的聊天记录]") && len(dataArray(data["msg_elements"])) == 0 {
+	allMessages := b.GetBool("EventDumpAllMessages")
+	if !allMessages && !strings.HasPrefix(content, "[群聊的聊天记录]") && len(dataArray(data["msg_elements"])) == 0 {
 		return
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -29,10 +51,16 @@ func (b *Bridge) snapshotEvent(event payload) {
 		return
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "qq-event-*.json"))
-	if len(files) >= 8 {
+	limit := 8
+	if allMessages {
+		limit = 64
+	}
+	if len(files) >= limit {
 		return
 	}
-	raw, err := json.MarshalIndent(map[string]any{"event": event.T, "data": redactEvent(data)}, "", "  ")
+	raw, err := json.MarshalIndent(map[string]any{
+		"op": event.Op, "s": event.S, "t": event.T, "id": event.ID, "d": redactEvent(data),
+	}, "", "  ")
 	if err != nil {
 		return
 	}

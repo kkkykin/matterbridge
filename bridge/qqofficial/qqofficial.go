@@ -367,6 +367,11 @@ func (b *Bridge) deliver(ctx context.Context, api *apiClient, group, preferred s
 			if isRef(reply.Ext.Ref) {
 				b.refs.Add(messageKey{group, reply.Ext.Ref}, reply.ID)
 			}
+			b.Log.WithField("group_openid", group).WithField("message_id", reply.ID).
+				WithField("message_reference_index", reply.Ext.Ref).
+				WithField("reference_cache_entries", b.refs.Len()).
+				WithField("message_cache_entries", b.records.Len()).
+				Debug("QQ official outgoing message indexed")
 			b.mu.Unlock()
 			return reply.ID, nil
 		}

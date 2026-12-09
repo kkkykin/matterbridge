@@ -34,7 +34,6 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 		}
 		return config.Message{}, false
 	}
-	b.snapshotEvent(event)
 	var incoming groupMessage
 	if json.Unmarshal(event.D, &incoming) != nil || incoming.ID == "" || len(incoming.ID) > 1024 {
 		return config.Message{}, false
@@ -55,6 +54,7 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 		}
 		return config.Message{}, false
 	}
+	b.snapshotEvent(event)
 	for _, mention := range incoming.Mentions {
 		if mention.IsYou {
 			state.selfID = mention.id()
@@ -117,6 +117,7 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 	lookup := ""
 	if incoming.Type == 103 || ref != "" {
 		message.ParentID, lookup = b.parentMessage(incoming.Group, ref)
+		b.logReplyReference(incoming, message.ParentID, lookup)
 		var text strings.Builder
 		for _, element := range incoming.Elements {
 			if text.Len() != 0 {
@@ -156,8 +157,12 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 	b.records.Add(key, record)
 	b.rememberReference(key, record, record.ref)
 	b.Log.WithField("message_id", message.ID).WithField("has_reference_index", isRef(record.ref)).
+		WithField("group_openid", incoming.Group).WithField("message_type", incoming.Type).
+		WithField("message_reference_index", record.ref).WithField("reply_reference_index", ref).
+		WithField("parent_message_id", message.ParentID).
 		WithField("reference_lookup", lookup).
 		WithField("reference_cache_entries", b.refs.Len()).
+		WithField("message_cache_entries", b.records.Len()).
 		Debug("QQ official incoming message indexed")
 	state.contexts = append(state.contexts, message.ID)
 	if len(state.contexts) > 20 {

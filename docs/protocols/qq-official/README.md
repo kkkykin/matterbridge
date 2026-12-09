@@ -36,6 +36,7 @@ Ergo 的 `UseRelayMsg=true` 需要机器人获得频道 `+o` 或相应服务端�
 | `CheckGroupState` | 默认 `false`；开启后加入配置频道时尝试查询机器人群内状态，失败不阻断桥接 |
 | `RenderedForwardCopies` | 默认 `1`，保留原始记录；平台确认将整份文本聊天记录重复下发两次时可设 `2`，只合并整组匹配的重复副本 |
 | `EventDumpDirectory` | 可选的本地诊断目录；仅调试日志启用时保存最多 8 份聊天记录/引用事件样本，移除认证字段，文件权限 `0600` |
+| `EventDumpAllMessages` | 默认 `false`；配合 `EventDumpDirectory` 和 `-debug`，保存配置群的普通消息、回复及重复下发事件，最多 64 份；保留未知正文字段和网关事件标识、序号 |
 | `APIURL`、`TokenURL`、`GatewayURL` | 可选，供本地模拟或兼容接入使用；生产环境通常留空 |
 
 可用 `MATTERBRIDGE_QQOFFICIAL_QQ_APPSECRET` 环境变量覆盖示例账号的密钥。一个账号可以配置多个群，路由、过滤、方向和多网关订阅沿用 matterbridge。配置修改后重启。
@@ -79,7 +80,20 @@ Token 提前刷新，401 刷新后重试一次。WebSocket 使用 QQ 的应用�
 
 按群和消息 ID 在内存中去重，最多 4096 条、有效期 60 分钟；消息/引用及成员信息缓存各最多 4096 条。每个群保留最近 20 个被动上下文。重启或缓存淘汰后，名字和引用可能采用文字回退。**机器人作者的群消息不转发**，避免尚未取得机器人群内身份或发送回执时发生自身回显循环。
 
-重复下发的消息仍会补记有效引用索引，保留同一消息的旧索引映射，不重复转发正文。机器人消息也会保留索引，以接住先于 HTTP 发送回执到达的自身回显，正文仍不转发。引用索引缓存未命中时，桥接会在仍保留的同群消息记录中查找。调试日志中的 `reference_lookup` 为 `index`（索引命中）、`record`（从消息记录恢复）或 `missing`（未找到），并附带缓存条目数量供排查引用回退。
+重复下发的消息仍会补记有效引用索引，保留同一消息的旧索引映射，不重复转发正文。机器人消息也会保留索引，以接住先于 HTTP 发送回执到达的自身回显，正文仍不转发。引用索引缓存未命中时，桥接会在仍保留的同群消息记录中查找；仍未找到则采用文字引用回退，不按正文匹配父消息。
+
+启动时添加 `-debug` 启用引用诊断日志。`QQ official incoming message indexed` 记录群 openid、本消息 ID、`message_reference_index`（本消息的 `msg_idx`）、`reply_reference_index`（引用的 `ref_msg_idx`）、`parent_message_id` 和缓存条目数量。`QQ official reply reference lookup` 还记录引用元素的索引、作者 ID、类型、正文长度及附件/嵌套元素数量，不打印认证字段。`reference_lookup` 为 `index`（索引命中）、`record`（从消息记录恢复）或 `missing`（未找到）。索引更新和 HTTP 发送回执也记录消息 ID 与引用索引，便于追踪重放及自身回显导致的索引变化。
+
+对比完整原消息和回复事件时，在 `[qqofficial.qq]` 下配置以下两项，并使用 `./matterbridge -debug -conf matterbridge.toml` 启动：
+
+```toml
+EventDumpDirectory = "/tmp/qq-reply-events"
+EventDumpAllMessages = true
+```
+
+从新目录开始抓取，在 QQ 发一条消息后引用回复它，直到复现文字回退。目录中的 `qq-event-*.json` 保留 WebSocket 事件的 `op/s/t/id/d`，包括未被当前结构体识别的 `d` 字段；认证字段会移除。只抓取配置群，达到 64 份后停止保存，不自动删除旧样本。按 `d.id`、`d.timestamp` 和正文找到原消息/回复两份 JSON，比较 `d.message_scene.ext`、`d.msg_elements` 及其他消息标识；复现后关闭抓取开关。
+
+官方字段说明见 [群普通消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)。文档说明引用索引来自 `message_scene.ext.msg_idx` 或发送回执的 `ext_info.ref_idx`，当前群消息接收/发送页面未说明不同 `REFIDX` 之间的转换规则。
 
 聊天记录支持事件的 `msg_elements`，以及 `message_type=102` 仅在 `content` 中提供的「群聊的聊天记录」文本格式；保留作者、正文和附件链接。最多展开 8 层、200 个节点及约 128 KiB 正文，达到限制时显示截断说明。作者未提供时显示「未知作者」，嵌套转发仅有摘要时明确提示未提供内部记录，不查询缺失记录。普通引用消息与聊天记录分别处理。临时阅读频道的密码、只读设置、重播和清理沿用 [IRC 合并转发说明](../onebot/README.md#irc-合并转发临时频道)。
 
