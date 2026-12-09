@@ -5,11 +5,11 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -77,12 +77,21 @@ func testQQOfficialErgoBridge(t *testing.T, useMarkdown bool) {
 	}))
 	t.Cleanup(server.Close)
 	dir := t.TempDir()
+	mediaDirectory := filepath.Join(dir, "media")
+	if err := os.Mkdir(mediaDirectory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	media := httptest.NewServer(http.FileServer(http.Dir(mediaDirectory)))
+	t.Cleanup(media.Close)
 	path := filepath.Join(dir, "qqofficial.toml")
 	markdownOption := ""
 	if useMarkdown {
 		markdownOption = "UseMarkdown=true\n"
 	}
-	writeFile(t, path, []byte(fmt.Sprintf(`[qqofficial.qq]
+	writeFile(t, path, []byte(fmt.Sprintf(`[general]
+MediaDownloadPath=%q
+MediaServerDownload=%q
+[qqofficial.qq]
 %s
 AppID="app"
 AppSecret="secret"
@@ -109,7 +118,7 @@ channel="#qq"
 [[gateway.inout]]
 account="qqofficial.qq"
 channel="G1"
-`, markdownOption, server.URL, server.URL+"/token", filepath.Join(dir, "qq-events"), address)))
+`, mediaDirectory, media.URL, markdownOption, server.URL, server.URL+"/token", filepath.Join(dir, "qq-events"), address)))
 	process := start(t, dir, "official-matterbridge", requiredEnv(t, "E2E_RELAY"), "-debug", "-conf", path)
 	client := receive(t, connections)
 	t.Cleanup(func() { client.conn.Close() })
@@ -208,35 +217,54 @@ channel="G1"
 		t.Fatalf("raw original/reply events missing: %+v", captured)
 	}
 	push("M3", 7, "", map[string]any{"message_type": 102, "msg_elements": []map[string]any{
-		{"content": "first node", "author": map[string]string{"username": "First"}},
+		{"content": "first node", "author": map[string]string{"username": "First"},
+			"attachments": []map[string]string{{"filename": "photo.png", "content_type": "image/png", "url": "https://example.org/photo.png?rkey=original&spec=0"}}},
 		{"msg_elements": []map[string]any{{"content": "nested node", "author": map[string]string{"username": "Second"}}}},
 	}})
-	line := irc.wait(t, func(line string) bool {
-		return strings.Contains(line, " PRIVMSG #qq ") && strings.Contains(line, "查看合并转发")
-	})
-	match := regexp.MustCompile(`/join (#mb-forward-[a-z2-7]+) ([A-Z2-7]+)`).FindStringSubmatch(line)
-	if len(match) != 3 {
-		t.Fatalf("missing official transcript channel: %s", line)
+	readTranscript := func() string {
+		t.Helper()
+		line := irc.wait(t, func(line string) bool {
+			return strings.Contains(line, " PRIVMSG #qq ") && strings.Contains(line, media.URL+"/") && strings.Contains(line, "/qq_forward.md")
+		})
+		address := strings.TrimSpace(line[strings.Index(line, media.URL):])
+		response, err := media.Client().Get(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(response.Body)
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("Markdown download failed: status=%d, error=%v", response.StatusCode, err)
+		}
+		return string(data)
 	}
-	irc.send(t, "JOIN "+match[1]+" "+match[2]+"\r\n")
-	transcript := forwardTranscript(t, irc, match[1])
-	if !strings.Contains(transcript, "First") || !strings.Contains(transcript, "first node") || !strings.Contains(transcript, "nested node") {
+	transcript := readTranscript()
+	if transcript != "# First\nfirst node\n![photo.png](https://example.org/photo.png?rkey=original&spec=0)\n\n# Second\nnested node\n" {
 		t.Fatalf("official inline transcript lost: %s", transcript)
 	}
-	irc.send(t, "PART "+match[1]+"\r\n")
-	rendered := "[群聊的聊天记录]\n=== 消息 1 ===\n[消息内容] rendered first\n[发送者] Rendered Author\n\n=== 消息 2 ===\n[消息内容] rendered second\n[发送者] Other Author\n\n=== 消息 3 ===\n[消息内容] rendered first\n[发送者] Rendered Author\n\n=== 消息 4 ===\n[消息内容] rendered second\n[发送者] Other Author\n"
+	rendered := `[群聊的聊天记录]
+=== 消息 1 ===
+[消息内容] rendered first
+[发送者] Rendered Author
+[附件1] 类型:动图 文件名:animation.jpg 尺寸:240x240 大小:835.7KB URL:https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=first&spec=0
+
+=== 消息 2 ===
+[消息内容] rendered second
+[发送者] Other Author
+
+=== 消息 3 ===
+[消息内容] rendered first
+[发送者] Rendered Author
+[附件1] 类型:动图 文件名:animation.jpg 尺寸:240x240 大小:835.7KB URL:https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=second&spec=0
+
+=== 消息 4 ===
+[消息内容] rendered second
+[发送者] Other Author
+`
 	push("M4", 8, rendered, map[string]any{"message_type": 102})
-	line = irc.wait(t, func(line string) bool {
-		return strings.Contains(line, " PRIVMSG #qq ") && strings.Contains(line, "查看合并转发")
-	})
-	match = regexp.MustCompile(`/join (#mb-forward-[a-z2-7]+) ([A-Z2-7]+)`).FindStringSubmatch(line)
-	if len(match) != 3 {
-		t.Fatalf("missing rendered transcript entry: %s", line)
-	}
-	irc.send(t, "JOIN "+match[1]+" "+match[2]+"\r\n")
-	transcript = forwardTranscript(t, irc, match[1])
-	if strings.Count(transcript, "rendered first") != 1 || strings.Count(transcript, "rendered second") != 1 || !strings.Contains(transcript, "Rendered Author") {
+	transcript = readTranscript()
+	if transcript != "# Rendered Author\nrendered first\n![animation.jpg](https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=first&spec=0)\n\n# Other Author\nrendered second\n" {
 		t.Fatalf("rendered transcript leaked duplicates or lost attribution: %s", transcript)
 	}
-	t.Logf("PASS: UseMarkdown=%t, QQ official REST/gateway, Ergo RELAYMSG, mentions, bidirectional replies and inline transcript reading", useMarkdown)
+	t.Logf("PASS: UseMarkdown=%t, QQ official REST/gateway, Ergo RELAYMSG, mentions, bidirectional replies and Markdown transcript downloads", useMarkdown)
 }

@@ -1,3 +1,8 @@
+[general]
+# Create this writable directory and serve it at MediaServerDownload via HTTP.
+MediaDownloadPath = "/var/www/matterbridge"
+MediaServerDownload = "https://media.example.com/matterbridge"
+
 [qqofficial.qq]
 AppID = "your-app-id"
 AppSecret = "your-app-secret"

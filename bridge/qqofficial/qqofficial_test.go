@@ -407,9 +407,12 @@ func TestTranscriptAndBotFiltering(t *testing.T) {
 	m.Elements = []messageElement{{Author: user{Name: "Bob"}, Content: "first"}, {Elements: []messageElement{{Content: "second", Attachments: []attachment{{URL: "https://example.org/a.png", Type: "image/png"}}}}}}
 	q.push(t, "GROUP_MESSAGE_CREATE", m)
 	got := received(t, b)
-	forward := got.Extra[config.ExtraForward][0].(*config.MessageForward)
-	if len(forward.Nodes) != 2 || forward.Nodes[0].Username != "Bob" || !strings.Contains(forward.Nodes[1].Text, "https://example.org/a.png") {
-		t.Fatalf("nested transcript lost: %+v", forward)
+	if len(got.Extra["file"]) != 1 || len(got.Extra[config.ExtraForward]) != 0 {
+		t.Fatalf("nested transcript did not become a file: %+v", got)
+	}
+	file := got.Extra["file"][0].(config.FileInfo)
+	if text := string(*file.Data); text != "# Bob\nfirst\n\n# 未知作者\nsecond\n![附件](https://example.org/a.png)\n" {
+		t.Fatalf("nested transcript lost: %s", text)
 	}
 	m.ID, m.Author.Bot = "BOT-MESSAGE", true
 	q.push(t, "GROUP_MESSAGE_CREATE", m)

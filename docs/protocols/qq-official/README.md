@@ -60,7 +60,7 @@ Ergo 的 `UseRelayMsg=true` 需要机器人获得频道 `+o` 或相应服务端�
 | 其他已有数据的附件 | 上传为群文件；5 MiB 以内直传，更大文件分片上传，平台上限 200 MiB |
 | 只有 URL 的附件 | 文件说明和可用 HTTP(S) 链接，不自动下载 |
 | QQ 图片、语音、视频、文件 | 可读标记和事件提供的 URL；语音优先使用事件的 WAV 链接 |
-| 事件内聊天记录（`message_type=102`） | 有界展开已下发的嵌套内容，复用 IRC 合并转发临时阅读频道 |
+| 事件内聊天记录（`message_type=102`） | 有界展开已下发的嵌套内容，生成 `qq_forward.md` 附件；发送者为一级标题，正文为内容，图片和动图为 Markdown 图片链接 |
 
 直接按 QQ 号提及不受支持；官方成员 openid 无法自动还原成 QQ 号。名字缺失、重名、未见过或目标群不一致时保留文字。正文、用户名、引用、文件名中手写的官方标签和 CQ 代码不会被当成原生操作执行。
 
@@ -95,7 +95,9 @@ EventDumpAllMessages = true
 
 官方字段说明见 [群普通消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)。文档说明引用索引来自 `message_scene.ext.msg_idx` 或发送回执的 `ext_info.ref_idx`，当前群消息接收/发送页面未说明不同 `REFIDX` 之间的转换规则。
 
-聊天记录支持事件的 `msg_elements`，以及 `message_type=102` 仅在 `content` 中提供的「群聊的聊天记录」文本格式；保留作者、正文和附件链接。最多展开 8 层、200 个节点及约 128 KiB 正文，达到限制时显示截断说明。作者未提供时显示「未知作者」，嵌套转发仅有摘要时明确提示未提供内部记录，不查询缺失记录。普通引用消息与聊天记录分别处理。临时阅读频道的密码、只读设置、重播和清理沿用 [IRC 合并转发说明](../onebot/README.md#irc-合并转发临时频道)。
+聊天记录支持事件的 `msg_elements`，以及 `message_type=102` 仅在 `content` 中提供的「群聊的聊天记录」文本格式；生成一个 `qq_forward.md` 附件，按顺序保留作者、正文和附件链接。每条记录以 `# 发送者` 开头，图片和动图使用 `![文件名](原始URL)`，其他附件使用 `[文件名](原始URL)`，不下载或转存记录中的图片。最多展开 8 层、200 个节点及约 128 KiB 正文，达到限制时显示截断说明。作者未提供时显示「未知作者」，嵌套转发仅有摘要时明确提示未提供内部记录，不查询缺失记录。此行为不受 `UseMarkdown` 影响。
+
+IRC 通过现有媒体服务器发送 Markdown 文件下载链接。需在 `[general]` 配置 `MediaDownloadPath` 和 `MediaServerDownload`，预先创建可写目录，并由 HTTP 服务提供该目录的下载访问；示例配置已包含这两项。未配置媒体服务器时，IRC 会提示无法分享文件。OneBot 的 [IRC 合并转发临时频道](../onebot/README.md#irc-合并转发临时频道) 沿用原有行为。
 
 平台把完整聊天记录重复下发两份时可设 `RenderedForwardCopies=2`。仅合并整组匹配的副本，比较同一 QQ 媒体资源时忽略变化的 `rkey`；默认保留全部记录，避免误删正常重复消息。
 
@@ -111,4 +113,4 @@ go vet -tags goolm ./...
 bash bridge/onebot/test-e2e.sh
 ```
 
-官方客户端测试使用本地 REST / WebSocket 模拟器，验证默认普通文字、原生图片和显式启用的 Markdown 路径。Ergo 端到端用例复用现有 OneBot 测试驱动和实际 matterbridge 可执行文件，分别验证默认关闭与启用 Markdown 的文本、RELAYMSG 提及、双向引用及聊天记录阅读；不会向真实 QQ 发送消息。
+官方客户端测试使用本地 REST / WebSocket 模拟器，验证默认普通文字、原生图片和显式启用的 Markdown 路径。Ergo 端到端用例复用现有 OneBot 测试驱动和实际 matterbridge 可执行文件，分别验证默认关闭与启用 Markdown 的文本、RELAYMSG 提及、双向引用及聊天记录 Markdown 文件下载；不会向真实 QQ 发送消息。

@@ -10,7 +10,7 @@ import (
 
 var recordHeading = regexp.MustCompile(`(?m)^===\s*消息\s+\d+\s*===\s*$`)
 var recordAttachment = regexp.MustCompile(`^\[附件\d+\]`)
-var recordURL = regexp.MustCompile(`https?://[^\s]+`)
+var recordURL = regexp.MustCompile(`https?://[^\s)]+`)
 
 // Some official type-102 events contain only a platform-rendered transcript in
 // content, with no msg_elements. Parse that representation without treating its
@@ -120,14 +120,50 @@ func renderedAttachment(line string) string {
 	}
 	kind := "file"
 	switch {
-	case strings.Contains(line[:position], "类型:图片"):
+	case strings.Contains(line[:position], "类型:图片"), strings.Contains(line[:position], "类型:动图"):
 		kind = "image"
 	case strings.Contains(line[:position], "类型:语音"):
 		kind = "voice"
 	case strings.Contains(line[:position], "类型:视频"):
 		kind = "video"
 	}
-	return strings.TrimSpace(attachmentText(attachment{URL: address, Name: strings.TrimSpace(name), Type: kind}))
+	return transcriptAttachment(attachment{URL: address, Name: strings.TrimSpace(name), Type: kind})
+}
+
+func transcriptAttachment(file attachment) string {
+	if (file.Type == "voice" || strings.HasPrefix(file.Type, "audio")) && file.WAV != "" {
+		file.URL = file.WAV
+	}
+	address := webURL(file.URL)
+	if address == "" {
+		return strings.TrimSpace(attachmentText(file))
+	}
+	name := cleanName(file.Name)
+	if name == "" {
+		name = "附件"
+	}
+	prefix := ""
+	if strings.HasPrefix(file.Type, "image") {
+		prefix = "!"
+	}
+	address = strings.NewReplacer("(", "%28", ")", "%29", "<", "%3C", ">", "%3E").Replace(address)
+	return prefix + "[" + escapeMarkdown(name) + "](" + address + ")"
+}
+
+func transcriptFile(forward *config.MessageForward) config.FileInfo {
+	var text strings.Builder
+	for i, node := range forward.Nodes {
+		if i > 0 {
+			text.WriteByte('\n')
+		}
+		if node.Username != "" {
+			text.WriteString("# " + escapeMarkdown(cleanName(node.Username)) + "\n")
+		}
+		text.WriteString(strings.TrimSpace(node.Text))
+		text.WriteByte('\n')
+	}
+	data := []byte(text.String())
+	return config.FileInfo{Name: "qq_forward.md", Data: &data, Size: int64(len(data))}
 }
 
 func canonicalRecord(text string) string {

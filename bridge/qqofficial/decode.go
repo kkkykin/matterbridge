@@ -140,7 +140,7 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 			transcript = renderedTranscript(incoming.ID, incoming.Content, b.GetInt("RenderedForwardCopies"))
 		}
 		if len(transcript.Nodes) > 0 {
-			message.Extra[config.ExtraForward] = []any{transcript}
+			message.Extra["file"] = []any{transcriptFile(transcript)}
 			message.Text = "[聊天记录]"
 			message.MentionParts = []config.MentionPart{{Text: message.Text, Kind: config.MentionLiteral}}
 		}
@@ -297,7 +297,10 @@ func decodeTranscript(id string, elements []messageElement) *config.MessageForwa
 			}
 			text := cleanText(element.Content)
 			for _, file := range element.Attachments {
-				text += attachmentText(file)
+				if text != "" {
+					text += "\n"
+				}
+				text += transcriptAttachment(file)
 			}
 			if text != "" {
 				clipped := len(text) > remaining
