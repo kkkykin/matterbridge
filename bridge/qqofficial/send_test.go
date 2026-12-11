@@ -109,7 +109,7 @@ func TestExplicitOpenIDMentionParsing(t *testing.T) {
 	}
 }
 
-func TestMarkdownHeadingMessages(t *testing.T) {
+func TestMarkdownMultilineMessages(t *testing.T) {
 	const document = "# 标题\n**粗体** [链接](https://example.org/a?q=1&b=2 \"说明\")\n`code`"
 	for _, scenario := range []struct {
 		name, options, text, username, wantMarkdown string
@@ -117,13 +117,19 @@ func TestMarkdownHeadingMessages(t *testing.T) {
 		{name: "default", text: document},
 		{name: "disabled", options: "UseMarkdown=false", text: document},
 		{name: "enabled", options: "UseMarkdown=true", text: document, wantMarkdown: document},
+		{name: "plain multiline", options: "UseMarkdown=true", text: "第一行\n第二行", wantMarkdown: "第一行\n第二行"},
+		{name: "blank lines", options: "UseMarkdown=true", text: "第一行\n\n第三行\n", wantMarkdown: "第一行\n\n第三行\n"},
+		{name: "list", options: "UseMarkdown=true", text: "- 第一项\n- **第二项**", wantMarkdown: "- 第一项\n- **第二项**"},
+		{name: "code block", options: "UseMarkdown=true", text: "```go\nfmt.Println(\"hello\")\n```", wantMarkdown: "```go\nfmt.Println(\"hello\")\n```"},
 		{name: "nickname prefix", options: "UseMarkdown=true", text: document, username: "Bob *IRC* ", wantMarkdown: "Bob \\*IRC\\* \n" + document},
-		{name: "CRLF", options: "UseMarkdown=true", text: "# 标题\r\n正文", wantMarkdown: "# 标题\n正文"},
+		{name: "CRLF", options: "UseMarkdown=true", text: "第一行\r\n第二行", wantMarkdown: "第一行\n第二行"},
 		{name: "single line", options: "UseMarkdown=true", text: "# 标题"},
-		{name: "heading after first line", options: "UseMarkdown=true", text: "正文\n# 标题"},
-		{name: "level two heading", options: "UseMarkdown=true", text: "## 标题\n正文"},
-		{name: "leading space", options: "UseMarkdown=true", text: " # 标题\n正文"},
-		{name: "missing space", options: "UseMarkdown=true", text: "#标题\n正文"},
+		{name: "single line formatting", options: "UseMarkdown=true", text: "**正文** [链接](https://example.org)"},
+		{name: "newline only in prefix", options: "UseMarkdown=true", text: "正文", username: "Bob\n"},
+		{name: "heading after first line", options: "UseMarkdown=true", text: "正文\n# 标题", wantMarkdown: "正文\n# 标题"},
+		{name: "level two heading", options: "UseMarkdown=true", text: "## 标题\n正文", wantMarkdown: "## 标题\n正文"},
+		{name: "leading space", options: "UseMarkdown=true", text: " # 标题\n正文", wantMarkdown: " # 标题\n正文"},
+		{name: "missing space", options: "UseMarkdown=true", text: "#标题\n正文", wantMarkdown: "#标题\n正文"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			q := newMockQQ(t)
@@ -139,7 +145,7 @@ func TestMarkdownHeadingMessages(t *testing.T) {
 			if scenario.wantMarkdown != "" {
 				md, ok := body["markdown"].(map[string]any)
 				if !ok || body["msg_type"] != float64(2) || body["content"] != nil || md["content"] != scenario.wantMarkdown || md["force_verify_image_resource"] != nil {
-					t.Fatalf("Markdown heading or formatting lost: %+v", body)
+					t.Fatalf("Markdown multiline text or formatting lost: %+v", body)
 				}
 			} else if body["msg_type"] != float64(0) || body["markdown"] != nil || body["content"] != scenario.username+scenario.text {
 				t.Fatalf("message unexpectedly used Markdown or changed text: %+v", body)
@@ -148,7 +154,7 @@ func TestMarkdownHeadingMessages(t *testing.T) {
 	}
 }
 
-func TestMarkdownHeadingKeepsMentionPermissions(t *testing.T) {
+func TestMarkdownMultilineKeepsMentionPermissions(t *testing.T) {
 	for _, scenario := range []struct{ options, mention string }{
 		{"UseMarkdown=true", `<qqbot-at-user id="OPENID" />`},
 		{"UseMarkdown=true\nAllowMention=[]", "@{OPENID}"},
@@ -156,9 +162,9 @@ func TestMarkdownHeadingKeepsMentionPermissions(t *testing.T) {
 		t.Run(scenario.options, func(t *testing.T) {
 			q := newMockQQ(t)
 			b := newTestBridge(t, q, scenario.options)
-			if _, err := b.Send(config.Message{Channel: "G1", Text: "# 标题\n@{LITERAL} *literal* @{OPENID} **正文** <qqbot-at-everyone />",
+			if _, err := b.Send(config.Message{Channel: "G1", Text: "第一行\n@{LITERAL} *literal* @{OPENID} **正文** <qqbot-at-everyone />",
 				MentionParts: []config.MentionPart{
-					{Text: "# 标题\n", Kind: config.MentionText},
+					{Text: "第一行\n", Kind: config.MentionText},
 					{Text: "@{LITERAL} *literal*", Kind: config.MentionLiteral},
 					{Text: " @{OPENID} **正文** <qqbot-at-everyone />", Kind: config.MentionText},
 				},
@@ -167,9 +173,9 @@ func TestMarkdownHeadingKeepsMentionPermissions(t *testing.T) {
 			}
 			body := q.messages()[0].Body
 			md, ok := body["markdown"].(map[string]any)
-			want := "# 标题\n@{LITERAL} \\*literal\\* " + scenario.mention + " **正文** ＜qqbot-at-everyone />"
+			want := "第一行\n@{LITERAL} \\*literal\\* " + scenario.mention + " **正文** ＜qqbot-at-everyone />"
 			if !ok || body["msg_type"] != float64(2) || md["content"] != want {
-				t.Fatalf("Markdown heading bypassed mention permissions or changed formatting: %+v", body)
+				t.Fatalf("Markdown multiline text bypassed mention permissions or changed formatting: %+v", body)
 			}
 		})
 	}

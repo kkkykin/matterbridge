@@ -24,7 +24,7 @@ func escapeMarkdown(text string) string {
 }
 
 func isMarkdownText(text string) bool {
-	return strings.HasPrefix(text, "# ") && strings.Contains(text, "\n")
+	return strings.Contains(text, "\n")
 }
 
 // Platform tags in source text never become executable mentions or commands.

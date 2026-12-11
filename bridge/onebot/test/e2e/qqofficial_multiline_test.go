@@ -91,7 +91,7 @@ channel="G1"
 				request := receive(t, requests)
 				want := "[irc] <probe> 第一行\n\n@{OPENID_UNSEEN} 第三行续接  "
 				if useMarkdown {
-					want = "\\[irc\\] &lt;probe&gt; 第一行\n\n<qqbot-at-user id=\"OPENID_UNSEEN\" /> 第三行续接  "
+					want = "\\[irc\\] &lt;probe&gt; \n第一行\n\n<qqbot-at-user id=\"OPENID_UNSEEN\" /> 第三行续接  "
 				}
 				assertQQOfficialMultilineContent(t, request, want, useMarkdown)
 				if request["msg_id"] != nil {
@@ -185,7 +185,7 @@ func assertQQOfficialMultilineContent(t *testing.T, request map[string]any, want
 	if markdown {
 		md, ok := request["markdown"].(map[string]any)
 		if !ok || request["msg_type"] != float64(2) || request["content"] != nil {
-			t.Fatalf("native mention did not use Markdown: %+v", request)
+			t.Fatalf("multiline text did not use Markdown: %+v", request)
 		}
 		content, _ = md["content"].(string)
 	} else if request["markdown"] != nil || request["msg_type"] != float64(0) {
