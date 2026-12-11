@@ -98,7 +98,7 @@ EventDumpAllMessages = true
 
 官方字段说明见 [群普通消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)。文档说明引用索引来自 `message_scene.ext.msg_idx` 或发送回执的 `ext_info.ref_idx`，当前群消息接收/发送页面未说明不同 `REFIDX` 之间的转换规则。
 
-聊天记录支持事件的 `msg_elements`，以及 `message_type=102` 仅在 `content` 中提供的「群聊的聊天记录」文本格式；生成一个 `qq_forward.md` 附件，按顺序保留作者、正文和附件链接。每条记录以 `# 发送者` 开头，图片和动图使用 `![文件名](原始URL)`，其他附件使用 `[文件名](原始URL)`，不下载或转存记录中的图片。最多展开 8 层、200 个节点及约 128 KiB 正文，达到限制时显示截断说明。作者未提供时显示「未知作者」，嵌套转发仅有摘要时明确提示未提供内部记录，不查询缺失记录。此行为不受 `UseMarkdown` 影响。
+聊天记录支持事件的 `msg_elements`，以及 `message_type=102` 仅在 `content` 中提供的 `[群聊的聊天记录]` 或 `[名字的聊天记录]` 文本格式；生成一个 `qq_forward.md` 附件，按顺序保留作者、正文和附件链接。每条记录以 `# 发送者` 开头，图片和动图使用 `![文件名](原始URL)`，其他附件使用 `[文件名](原始URL)`，不下载或转存记录中的图片。最多展开 8 层、200 个节点及约 128 KiB 正文，达到限制时显示截断说明。作者未提供时显示「未知作者」，嵌套转发仅有摘要时明确提示未提供内部记录，不查询缺失记录。此行为不受 `UseMarkdown` 影响。
 
 IRC 通过现有媒体服务器发送 Markdown 文件下载链接。需在 `[general]` 配置 `MediaDownloadPath` 和 `MediaServerDownload`，预先创建可写目录，并由 HTTP 服务提供该目录的下载访问；示例配置已包含这两项。未配置媒体服务器时，IRC 会提示无法分享文件。OneBot 的 [IRC 合并转发临时频道](../onebot/README.md#irc-合并转发临时频道) 沿用原有行为。
 

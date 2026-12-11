@@ -8,6 +8,7 @@ import (
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 )
 
+var recordTitle = regexp.MustCompile(`^\[[^\r\n]+的聊天记录\](?:\r?\n|$)`)
 var recordHeading = regexp.MustCompile(`(?m)^===\s*消息\s+\d+\s*===\s*$`)
 var recordAttachment = regexp.MustCompile(`^\[附件\d+\]`)
 var recordURL = regexp.MustCompile(`https?://[^\s)]+`)
@@ -18,7 +19,7 @@ var recordURL = regexp.MustCompile(`https?://[^\s)]+`)
 func renderedTranscript(id, text string, copies int) *config.MessageForward {
 	forward := &config.MessageForward{ID: id}
 	text = cleanText(text)
-	if !strings.HasPrefix(strings.TrimSpace(text), "[群聊的聊天记录]") {
+	if !recordTitle.MatchString(strings.TrimSpace(text)) {
 		return forward
 	}
 	positions := recordHeading.FindAllStringIndex(text, 401)

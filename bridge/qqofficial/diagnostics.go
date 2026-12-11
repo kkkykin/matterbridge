@@ -43,7 +43,7 @@ func (b *Bridge) snapshotEvent(event payload) {
 	}
 	content, _ := data["content"].(string)
 	allMessages := b.GetBool("EventDumpAllMessages")
-	if !allMessages && !strings.HasPrefix(content, "[群聊的聊天记录]") && len(dataArray(data["msg_elements"])) == 0 {
+	if !allMessages && !recordTitle.MatchString(strings.TrimSpace(content)) && len(dataArray(data["msg_elements"])) == 0 {
 		return
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {

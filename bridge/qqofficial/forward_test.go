@@ -68,9 +68,18 @@ func TestRenderedTranscriptMissingNestedContent(t *testing.T) {
 }
 
 func TestType102ContentCreatesMarkdownFile(t *testing.T) {
+	for _, title := range []string{"[群聊的聊天记录]", "[示例用户的聊天记录]", "[Example User🙂的聊天记录]"} {
+		t.Run(title, func(t *testing.T) {
+			testType102ContentCreatesMarkdownFile(t, title)
+		})
+	}
+}
+
+func testType102ContentCreatesMarkdownFile(t *testing.T, title string) {
+	t.Helper()
 	q := newMockQQ(t)
 	b := newTestBridge(t, q, "RenderedForwardCopies=2")
-	message := testMessage("formatted", "G1", renderedFixture)
+	message := testMessage("formatted", "G1", strings.Replace(renderedFixture, "[群聊的聊天记录]", title, 1))
 	message.Type = 102
 	q.push(t, "GROUP_MESSAGE_CREATE", message)
 	got := received(t, b)
@@ -89,44 +98,57 @@ func TestType102ContentCreatesMarkdownFile(t *testing.T) {
 }
 
 func TestRenderedTranscriptMarkdownContent(t *testing.T) {
-	text := `[群聊的聊天记录]
+	text := `[示例用户的聊天记录]
 === 消息 1 ===
-[发送者] 梦碎念心
-[附件1] 类型:图片 文件名:E3EF626DC0DA36EC97786ECF23E3F294.jpg 尺寸:690x1494 大小:163.8KB URL:https://example.org/photo.jpg?rkey=original&spec=0
+[发送者] 用户甲
+[附件1] 类型:图片 文件名:photo.jpg 尺寸:690x1494 大小:163.8KB URL:https://example.org/photo.jpg?rkey=original&spec=0
 
 === 消息 2 ===
-[消息内容] 6寸108的来了
+[消息内容] 示例消息
 第二行
-[发送者] 沧海
+[发送者] 用户乙
 
 === 消息 3 ===
-[消息内容] @梦碎念心
-[发送者] 扬川
+[消息内容] @用户甲
+[发送者] 用户丙
 [关联消息]
 --- 第1条 ---
     [消息内容] [图片]
     [消息类型] 引用消息
 
 === 消息 4 ===
-[发送者] 扬川
+[发送者] 用户丙
 [附件1] 类型:动图 文件名:animation.jpg 尺寸:240x240 大小:835.7KB URL:https://example.org/animation.gif
 
 === 消息 5 ===
 [消息内容] [卡片消息] 合并转发消息
 摘要: [聊天记录]
-[发送者] 阿能
+[发送者] 用户丁
 `
 	file := transcriptFile(renderedTranscript("sample", text, 1))
 	markdown := string(*file.Data)
 	for _, want := range []string{
-		"# 梦碎念心\n![E3EF626DC0DA36EC97786ECF23E3F294.jpg](https://example.org/photo.jpg?rkey=original&spec=0)\n",
-		"# 沧海\n6寸108的来了\n第二行\n",
-		"# 扬川\n@梦碎念心\n[关联消息]\n--- 第1条 ---\n    [消息内容] [图片]",
-		"# 扬川\n![animation.jpg](https://example.org/animation.gif)\n",
-		"# 阿能\n[卡片消息] 合并转发消息\n摘要: [聊天记录]\n[嵌套转发：平台仅下发摘要，未提供内部记录]\n",
+		"# 用户甲\n![photo.jpg](https://example.org/photo.jpg?rkey=original&spec=0)\n",
+		"# 用户乙\n示例消息\n第二行\n",
+		"# 用户丙\n@用户甲\n[关联消息]\n--- 第1条 ---\n    [消息内容] [图片]",
+		"# 用户丙\n![animation.jpg](https://example.org/animation.gif)\n",
+		"# 用户丁\n[卡片消息] 合并转发消息\n摘要: [聊天记录]\n[嵌套转发：平台仅下发摘要，未提供内部记录]\n",
 	} {
 		if !strings.Contains(markdown, want) {
 			t.Fatalf("Markdown missing %q: %s", want, markdown)
+		}
+	}
+}
+
+func TestRenderedTranscriptRequiresTitleAndRecords(t *testing.T) {
+	for _, text := range []string{
+		"=== 消息 1 ===\n[消息内容] ordinary text",
+		"[示例用户的聊天记录]",
+		"[示例用户的聊天记录] ordinary text\n=== 消息 1 ===\n[消息内容] hello",
+		"ordinary text\n[示例用户的聊天记录]\n=== 消息 1 ===\n[消息内容] hello",
+	} {
+		if got := renderedTranscript("ordinary", text, 1); len(got.Nodes) != 0 {
+			t.Fatalf("text without a transcript title and records was converted: %q", text)
 		}
 	}
 }

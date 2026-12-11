@@ -40,6 +40,36 @@ func TestEventSnapshotRedactionAndBounds(t *testing.T) {
 	}
 }
 
+func TestNamedTranscriptSnapshotWithoutElements(t *testing.T) {
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "")
+	b.Log.Logger.SetLevel(logrus.DebugLevel)
+	dir := t.TempDir()
+	b.SetString("EventDumpDirectory", dir)
+	content := "\r\n [示例用户的聊天记录]\r\n=== 消息 1 ===\r\n[消息内容] hello"
+	data, err := json.Marshal(map[string]any{"content": content, "message_type": 102})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.snapshotEvent(payload{T: "GROUP_MESSAGE_CREATE", D: data})
+	files, err := filepath.Glob(filepath.Join(dir, "qq-event-*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("named transcript without msg_elements was not captured: files=%d err=%v", len(files), err)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var captured struct {
+		Data struct {
+			Content string `json:"content"`
+		} `json:"d"`
+	}
+	if json.Unmarshal(raw, &captured) != nil || captured.Data.Content != content {
+		t.Fatalf("snapshot lost the original named transcript: %s", raw)
+	}
+}
+
 func TestAllMessageSnapshotsPreserveOriginalEvents(t *testing.T) {
 	q := newMockQQ(t)
 	b := newTestBridge(t, q, "")
