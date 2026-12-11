@@ -354,6 +354,9 @@ func attachmentDescription(file config.FileInfo, name, link bool) string {
 	if link {
 		if address := webURL(file.URL); address != "" {
 			details = append(details, address)
+		} else if strings.HasPrefix(file.URL, "media://") {
+			//nolint:gosmopolitan // Match the existing Chinese attachment descriptions.
+			details = append(details, "[文件上传失败] "+cleanText(file.URL))
 		}
 	}
 	if file.Comment != "" {

@@ -340,6 +340,35 @@ links remain as URLs, without the token. Bare URLs are unchanged. Up to four fil
 are downloaded concurrently per IRC account; more links in a message are queued. See
 [IRC upload links](../onebot/README.md#irc-上传链接转附件) for configuration and message examples.
 
+## MediaUploadPath
+
+Opt in to reading local files as attachments with `[](media://xxxx/1.png)`.
+Everything after `media://` is relative to the configured directory: the example
+reads `<MediaUploadPath>/xxxx/1.png`. The directory must already exist and be
+readable by matterbridge; mount it into the matterbridge container when needed.
+This setting is empty (disabled) by default and is independent of
+`MediaDownloadPath`, which stores received attachments.
+
+```toml
+MediaUploadPath = "/srv/matterbridge/upload"
+MediaLinkAccounts = ["alice"] # Optional Ergo login account allowlist.
+MediaDownloadSize = 10485760
+```
+
+No HTTP token or host regex is required. `[:filename](media://path)` requests an
+explicit attachment filename; `[token](media://path)` and `[token:filename](media://path)`
+also work when the token matches `MediaLinkToken`. Escape spaces, `?` and `#` in
+paths with percent encoding. Only regular files inside the directory are read;
+absolute paths, `..` components and symlinks escaping the directory are rejected.
+The account allowlist, configured-channel check, file size limit, filename blacklist
+and shared download concurrency limit also apply to local files.
+
+Local and HTTPS attachments can be mixed in one message. Successful references
+become attachments in source order, preserving surrounding text; failed reads
+retain the `media://` reference. Bare references, actions and NOTICE messages
+do not read files. A local reference cannot serve as a public download link;
+qqofficial reports an upload failure with the reference if uploading fails.
+
 ## UseRelayFallback
 
 Enable to replace empty post-sanitizing relayed nick with a fallback.

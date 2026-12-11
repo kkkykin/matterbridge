@@ -73,6 +73,8 @@ IRC 上传链接下载沿用已有 `MediaLinkToken` 等设置；此协议只上�
 
 IRC 发图需先在 IRC 账号配置下载 token 和允许的图片域名，再发送 `[token](图片URL)`；普通 URL 作为文字转发。配置和标记语法见 [IRC 上传链接转附件](../onebot/README.md#irc-上传链接转附件)。
 
+本地文件可在 `[irc.local]` 配置 `MediaUploadPath="/srv/matterbridge/upload"`，再发送 `[](media://xxxx/1.png)`，读取 `/srv/matterbridge/upload/xxxx/1.png` 后通过同一上传流程发送到 QQ，无需 HTTP 服务或下载 token。可用 `[:文件名](media://xxxx/1.png)` 指定附件名称；建议用 `MediaLinkAccounts` 限制 Ergo 登录账号。目录必须由 matterbridge 进程可读，容器部署时挂载到该进程所在容器。本地模式默认关闭，沿用文件大小、黑名单及来源频道限制，只读取目录内普通文件。读取失败保留本地引用；上传失败显示 `[文件上传失败] media://xxxx/1.png`，该引用不是公开下载链接。详细规则见 [MediaUploadPath](../irc/settings.md#mediauploadpath)。
+
 多张原生图片、群文件的说明和文件卡片可能是多条消息，返回给 gateway 的 ID 为首条成功消息。后续发送失败会报告错误，不会把已经成功的部分重新发送。未拿到消息 ID（包括等待审核的响应）不会被报告为已完成发送。
 
 ## 可靠性与范围

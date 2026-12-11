@@ -23,6 +23,11 @@ UseRelayMsg = true
 RemoteNickFormat = "{NICK}/{PROTOCOL}"
 ReverseMention = true
 BotMentionTarget = "alice"
+# Optional local uploads: [](media://xxxx/1.png) reads <MediaUploadPath>/xxxx/1.png.
+# Create a readable directory or mount it into the matterbridge container.
+# MediaUploadPath = "/srv/matterbridge/upload"
+# MediaLinkAccounts = ["alice"] # Ergo login accounts, not nicks.
+# MediaDownloadSize = 10485760
 
 [[gateway]]
 name = "irc-qq"

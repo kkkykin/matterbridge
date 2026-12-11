@@ -22,7 +22,8 @@ import (
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 )
 
-var mediaLinkRE = regexp.MustCompile(`!?\[([^\]\r\n]+)\]\((https?://)`)
+var mediaLinkRE = regexp.MustCompile(`!?\[([^\]\r\n]*)\]\((https?://|media://)`)
+var remoteMediaLinkRE = regexp.MustCompile(`!?\[([^\]\r\n]+)\]\((https?://)`)
 
 var errIRCMedia = errors.New("IRC media")
 
@@ -55,7 +56,27 @@ func newIRCMedia() *ircMedia {
 }
 
 func (b *Birc) validateMediaLinkConfig() error {
-	token := b.GetString("MediaLinkToken")
+	token, dir := b.GetString("MediaLinkToken"), b.GetString("MediaUploadPath")
+	if token == "" && dir == "" {
+		return nil
+	}
+
+	err := validateMediaUploadPath(dir)
+	if err != nil {
+		return err
+	}
+
+	if b.GetInt("MediaLinkTimeout") < 0 || b.GetInt("MediaDownloadSize") < 0 {
+		return fmt.Errorf("%w: timeout and download size must be positive", errIRCMedia)
+	}
+
+	for _, pattern := range b.GetStringSlice("MediaDownloadBlacklist") {
+		_, err = regexp.Compile(pattern)
+		if err != nil {
+			return fmt.Errorf("invalid MediaDownloadBlacklist: %w", err)
+		}
+	}
+
 	if token == "" {
 		return nil
 	}
@@ -72,7 +93,7 @@ func (b *Birc) validateMediaLinkConfig() error {
 	}
 
 	// Validate the pattern alone so unmatched groups cannot escape the wrapper.
-	_, err := regexp.Compile(pattern)
+	_, err = regexp.Compile(pattern)
 	if err != nil {
 		return fmt.Errorf("%w: invalid MediaLinkHostRegex: %w", errIRCMedia, err)
 	}
@@ -82,17 +103,6 @@ func (b *Birc) validateMediaLinkConfig() error {
 		return fmt.Errorf("%w: invalid MediaLinkHostRegex: %w", errIRCMedia, err)
 	}
 
-	if b.GetInt("MediaLinkTimeout") < 0 || b.GetInt("MediaDownloadSize") < 0 {
-		return fmt.Errorf("%w: timeout and download size must be positive", errIRCMedia)
-	}
-
-	for _, pattern := range b.GetStringSlice("MediaDownloadBlacklist") {
-		_, err := regexp.Compile(pattern)
-		if err != nil {
-			return fmt.Errorf("invalid MediaDownloadBlacklist: %w", err)
-		}
-	}
-
 	// Connect may run again while downloads from the old connection finish.
 	b.media.hostRegex.Store(hostRegex)
 
@@ -100,15 +110,15 @@ func (b *Birc) validateMediaLinkConfig() error {
 }
 
 func (b *Birc) handleMediaLink(event girc.Event, msg *config.Message) {
-	token := b.GetString("MediaLinkToken")
-	if token == "" {
+	token, local := b.GetString("MediaLinkToken"), b.GetString("MediaUploadPath") != ""
+	if token == "" && !local {
 		return
 	}
 
 	// Strip the token before any operation that can fail. Fallbacks and quote
 	// previews must only contain the URL, never the original trigger message.
 	original := msg.Text
-	links := findMediaLinks(original)
+	links := findMediaLinks(original, token != "", local)
 	msg.Text = mediaLinkText(original, token, links, nil)
 
 	if len(links) == 0 || event.Command != girc.PRIVMSG || msg.Event != "" || !b.mediaSourceAllowed(event, msg.Channel) {
@@ -150,7 +160,7 @@ func (b *Birc) handleMediaLink(event girc.Event, msg *config.Message) {
 	msg.Text = strings.TrimSpace(mediaLinkText(original, token, links, files))
 }
 
-func findMediaLinks(text string) []ircMediaLink {
+func findMediaLinks(text string, remote, local bool) []ircMediaLink {
 	var (
 		links       []ircMediaLink
 		previousEnd int
@@ -167,6 +177,12 @@ func findMediaLinks(text string) []ircMediaLink {
 		}
 
 		previousEnd = end + 1
+
+		isLocal := text[match[4]:match[5]] == "media://"
+		if (isLocal && !local) || (!isLocal && (!remote || match[2] == match[3])) {
+			continue
+		}
+
 		links = append(links, ircMediaLink{
 			start: match[0], end: previousEnd,
 			label: text[match[2]:match[3]], url: text[match[4]:end],
@@ -206,9 +222,13 @@ func mediaLinkText(text, token string, links []ircMediaLink, files []config.File
 	)
 
 	cleanFragment := func(fragment string) string {
+		if token == "" {
+			return fragment
+		}
+
 		// Incomplete HTTP(S) markup and other malformed markers must not leak
 		// the token. Complete URLs are kept intact outside this cleanup.
-		result := mediaLinkRE.ReplaceAllString(fragment, "${2}")
+		result := remoteMediaLinkRE.ReplaceAllString(fragment, "${2}")
 		result = strings.ReplaceAll(result, "["+token+":", "[")
 
 		return strings.ReplaceAll(result, "["+token+"]", "[]")
@@ -286,8 +306,21 @@ startWorkers:
 func (b *Birc) downloadMediaLink(ctx context.Context, token string, link ircMediaLink) config.FileInfo {
 	label, name, _ := strings.Cut(link.label, ":")
 
+	if strings.HasPrefix(link.url, "media://") {
+		if label != "" && (token == "" || label != token) {
+			return config.FileInfo{}
+		}
+
+		file, err := b.readLocalMedia(ctx, link.url, name)
+		if err != nil {
+			b.Log.Warn("IRC local media read failed; relaying reference")
+		}
+
+		return file
+	}
+
 	u, err := url.Parse(link.url)
-	if label != token || err != nil || !mediaURLAllowed(u, b.media.hostRegex.Load()) {
+	if token == "" || label != token || err != nil || !mediaURLAllowed(u, b.media.hostRegex.Load()) {
 		return config.FileInfo{}
 	}
 
