@@ -137,7 +137,7 @@ func (b *Bridge) incoming(event payload) (config.Message, bool) {
 	if incoming.Type == 102 || containsTranscript(incoming.Elements, 0) {
 		transcript := decodeTranscript(incoming.ID, incoming.Elements)
 		if len(transcript.Nodes) == 0 && incoming.Type == 102 {
-			transcript = renderedTranscript(incoming.ID, incoming.Content, b.GetInt("RenderedForwardCopies"))
+			transcript = renderedTranscript(incoming.ID, incoming.Content)
 		}
 		if len(transcript.Nodes) > 0 {
 			message.Extra["file"] = []any{transcriptFile(transcript)}

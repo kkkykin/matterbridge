@@ -54,7 +54,6 @@ AppSecret="secret"
 APIURL=%q
 TokenURL=%q
 RemoteNickFormat="[{PROTOCOL}] <{NICK}> "
-RenderedForwardCopies=2
 EventDumpAllMessages=true
 EventDumpDirectory=%q
 [irc.local]
@@ -207,20 +206,11 @@ channel="G1"
 === 消息 2 ===
 [消息内容] rendered second
 [发送者] Other Author
-
-=== 消息 3 ===
-[消息内容] rendered first
-[发送者] Rendered Author
-[附件1] 类型:动图 文件名:animation.jpg 尺寸:240x240 大小:835.7KB URL:https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=second&spec=0
-
-=== 消息 4 ===
-[消息内容] rendered second
-[发送者] Other Author
 `
 	push("M4", 8, rendered, map[string]any{"message_type": 102})
 	transcript = readTranscript()
 	if transcript != "# Rendered Author\nrendered first\n![animation.jpg](https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=first&spec=0)\n\n# Other Author\nrendered second\n" {
-		t.Fatalf("rendered transcript leaked duplicates or lost attribution: %s", transcript)
+		t.Fatalf("rendered transcript lost content or attribution: %s", transcript)
 	}
 	// Replay a content-only event with three nested record levels and replies.
 	nested, err := os.ReadFile("../../../qqofficial/testdata/nested-forward.json")

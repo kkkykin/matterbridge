@@ -1,7 +1,6 @@
 package qqofficial
 
 import (
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -12,55 +11,33 @@ var recordTitle = regexp.MustCompile(`^\[[^\r\n]+的聊天记录\](?:\r?\n|$)`)
 var recordHeading = regexp.MustCompile(`(?m)^===\s*消息\s+\d+\s*===\s*$`)
 var relatedRecordHeading = regexp.MustCompile(`(?m)^---[ \t]*第\d+条[ \t]*---[ \t]*$`)
 var recordAttachment = regexp.MustCompile(`^\[附件\d+\]`)
-var recordURL = regexp.MustCompile(`https?://[^\s)]+`)
 
 // Some official type-102 events contain only a platform-rendered transcript in
 // content, with no msg_elements. Parse that representation without treating its
 // authors or mentions as live group identities.
-func renderedTranscript(id, text string, copies int) *config.MessageForward {
+func renderedTranscript(id, text string) *config.MessageForward {
 	forward := &config.MessageForward{ID: id}
 	text = cleanText(text)
 	if !recordTitle.MatchString(strings.TrimSpace(text)) {
 		return forward
 	}
-	positions := recordHeading.FindAllStringIndex(text, 401)
+	positions := recordHeading.FindAllStringIndex(text, 201)
 	if len(positions) == 0 {
 		return forward
 	}
-	var nodes []config.ForwardNode
+	remaining := 128 << 10
+	records := 200
+	truncated := false
 	for i, heading := range positions {
-		if i >= 400 {
+		if records <= 0 || remaining <= 0 {
+			truncated = true
 			break
 		}
 		end := len(text)
 		if i+1 < len(positions) {
 			end = positions[i+1][0]
 		}
-		nodes = append(nodes, renderedRecord(text[heading[1]:end]))
-	}
-	// This workaround is opt-in: genuine repeated messages remain intact by
-	// default. Collapse a confirmed number of copies only if the entire sequence
-	// matches, ignoring the volatile rkey of the same attachment resource.
-	if copies == 2 && len(positions) <= 400 && len(nodes)%2 == 0 {
-		half, equal := len(nodes)/2, true
-		for i := 0; i < half; i++ {
-			if nodes[i].Username != nodes[i+half].Username || canonicalRecord(nodes[i].Text) != canonicalRecord(nodes[i+half].Text) {
-				equal = false
-				break
-			}
-		}
-		if equal {
-			nodes = nodes[:half]
-		}
-	}
-	remaining := 128 << 10
-	records := 200
-	truncated := len(positions) > 400
-	for _, node := range nodes {
-		if records <= 0 || remaining <= 0 {
-			truncated = true
-			break
-		}
+		node := renderedRecord(text[heading[1]:end])
 		records--
 		var nestedTruncated bool
 		node.Text, nestedTruncated = renderedForwardBody(node.Text, 1, &records)
@@ -222,21 +199,4 @@ func transcriptFile(forward *config.MessageForward) config.FileInfo {
 	}
 	data := []byte(text.String())
 	return config.FileInfo{Name: "qq_forward.md", Data: &data, Size: int64(len(data))}
-}
-
-func canonicalRecord(text string) string {
-	return recordURL.ReplaceAllStringFunc(strings.TrimSpace(text), func(address string) string {
-		u, err := url.Parse(address)
-		if err != nil {
-			return address
-		}
-		// Other hosts' query parameters may identify different resources.
-		if u.Hostname() != "multimedia.nt.qq.com.cn" {
-			return address
-		}
-		query := u.Query()
-		query.Del("rkey")
-		u.RawQuery = query.Encode()
-		return u.String()
-	})
 }

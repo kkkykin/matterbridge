@@ -22,36 +22,15 @@ const renderedFixture = `[群聊的聊天记录]
 === 消息 3 ===
 [消息内容] last message
 [发送者] Carol
-
-=== 消息 4 ===
-[消息内容] <faceType=1,faceId="0">
-[发送者] Alice
-[附件1] 类型:图片 文件名:photo.png 尺寸:112x88 大小:1.7KB URL:https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=second&spec=0
-
-=== 消息 5 ===
-[消息内容] hello @Bob
-[发送者] Bob
-
-=== 消息 6 ===
-[消息内容] last message
-[发送者] Carol
 `
 
-func TestRenderedTranscriptCopiesAndLiteralMentions(t *testing.T) {
-	all := renderedTranscript("all", renderedFixture, 1)
-	if len(all.Nodes) != 6 {
-		t.Fatalf("default removed actual repeated records: %d", len(all.Nodes))
+func TestRenderedTranscriptAndLiteralMentions(t *testing.T) {
+	forward := renderedTranscript("sample", renderedFixture)
+	if len(forward.Nodes) != 3 || forward.Nodes[0].Username != "Alice" ||
+		!strings.Contains(forward.Nodes[0].Text, "![photo.png](https://") || forward.Nodes[1].Text != "hello @Bob" {
+		t.Fatalf("rendered transcript lost authors, attachments or text: %+v", forward)
 	}
-	collapsed := renderedTranscript("confirmed-copy", renderedFixture, 2)
-	if len(collapsed.Nodes) != 3 || collapsed.Nodes[0].Username != "Alice" ||
-		!strings.Contains(collapsed.Nodes[0].Text, "![photo.png](https://") || collapsed.Nodes[1].Text != "hello @Bob" {
-		t.Fatalf("rendered transcript lost authors, attachments or text: %+v", collapsed)
-	}
-	different := strings.Replace(renderedFixture, "[消息内容] last message\n[发送者] Carol\n", "[消息内容] changed\n[发送者] Carol\n", 1)
-	if len(renderedTranscript("different", different, 2).Nodes) != 6 {
-		t.Fatal("nonidentical sequences were collapsed")
-	}
-	if len(renderedTranscript("plain", "=== 消息 1 ===\n[消息内容] ordinary text", 2).Nodes) != 0 {
+	if len(renderedTranscript("plain", "=== 消息 1 ===\n[消息内容] ordinary text").Nodes) != 0 {
 		t.Fatal("unmarked text was treated as a platform transcript")
 	}
 }
@@ -63,7 +42,7 @@ func TestRenderedTranscriptMissingNestedContent(t *testing.T) {
 摘要: [聊天记录]
 [发送者] Nested Author
 `
-	forward := renderedTranscript("nested", text, 1)
+	forward := renderedTranscript("nested", text)
 	if len(forward.Nodes) != 1 || !strings.Contains(forward.Nodes[0].Text, "平台仅下发摘要") {
 		t.Fatalf("missing nested content was not disclosed: %+v", forward)
 	}
@@ -148,21 +127,9 @@ func TestRenderedTranscriptNestedForwardHeadings(t *testing.T) {
 ## 未知作者
 未提供名字
 `
-	file := transcriptFile(renderedTranscript("nested", text, 1))
+	file := transcriptFile(renderedTranscript("nested", text))
 	if got := string(*file.Data); got != want {
 		t.Fatalf("nested forward lost hierarchy, authors or reply previews:\n%s", got)
-	}
-
-	// Copy comparison must include the authors inside the nested records.
-	records := strings.TrimPrefix(text, "[群聊的聊天记录]\n")
-	duplicate := text + records
-	file = transcriptFile(renderedTranscript("copies", duplicate, 2))
-	if got := string(*file.Data); got != want {
-		t.Fatalf("identical nested copies were not collapsed:\n%s", got)
-	}
-	changed := text + strings.Replace(records, "[发送者] Alice", "[发送者] Other", 1)
-	if got := renderedTranscript("different-authors", changed, 2); len(got.Nodes) != 4 {
-		t.Fatalf("different nested authors were collapsed: %+v", got)
 	}
 }
 
@@ -171,7 +138,7 @@ func TestRenderedTranscriptNestedForwardLimits(t *testing.T) {
 	const child = "--- 第1条 ---\n    [消息内容] child\n    [发送者] Child\n"
 	t.Run("nodes", func(t *testing.T) {
 		text := "[群聊的聊天记录]\n=== 消息 1 ===\n" + record + strings.Repeat(child, 205)
-		file := transcriptFile(renderedTranscript("nodes", text, 1))
+		file := transcriptFile(renderedTranscript("nodes", text))
 		markdown := string(*file.Data)
 		if strings.Count(markdown, "## Child\n") != 199 || !strings.HasSuffix(markdown, "[聊天记录已截断]\n") {
 			t.Fatalf("nested records bypassed node limit: %s", markdown)
@@ -182,7 +149,7 @@ func TestRenderedTranscriptNestedForwardLimits(t *testing.T) {
 		for i := 0; i < 10; i++ {
 			nested = "--- 第1条 ---\n    " + strings.ReplaceAll(strings.TrimSuffix(record+nested, "\n"), "\n", "\n    ") + "\n"
 		}
-		file := transcriptFile(renderedTranscript("depth", "[群聊的聊天记录]\n=== 消息 1 ===\n"+record+nested, 1))
+		file := transcriptFile(renderedTranscript("depth", "[群聊的聊天记录]\n=== 消息 1 ===\n"+record+nested))
 		markdown := string(*file.Data)
 		if strings.Count(markdown, " Parent\n") != 8 || strings.Contains(markdown, "#######") ||
 			!strings.HasSuffix(markdown, "[聊天记录已截断]\n") {
@@ -191,7 +158,7 @@ func TestRenderedTranscriptNestedForwardLimits(t *testing.T) {
 	})
 	t.Run("body", func(t *testing.T) {
 		text := "[群聊的聊天记录]\n=== 消息 1 ===\n" + record + strings.Replace(child, "child", strings.Repeat("界", 50000), 1)
-		forward := renderedTranscript("body", text, 1)
+		forward := renderedTranscript("body", text)
 		if len(forward.Nodes) != 2 || len(forward.Nodes[0].Text) > 128<<10 || forward.Nodes[1].Text != "[聊天记录已截断]" {
 			t.Fatalf("nested records bypassed body limit: nodes=%d", len(forward.Nodes))
 		}
@@ -211,26 +178,22 @@ func TestNestedForwardEventCreatesMarkdownFile(t *testing.T) {
 	if err := json.Unmarshal(raw, &event); err != nil {
 		t.Fatal(err)
 	}
-	for _, copies := range []string{"1", "2"} {
-		t.Run("copies="+copies, func(t *testing.T) {
-			q := newMockQQ(t)
-			b := newTestBridge(t, q, "RenderedForwardCopies="+copies)
-			q.mu.Lock()
-			socket := q.sockets[len(q.sockets)-1]
-			q.mu.Unlock()
-			if err := socket.write(event); err != nil {
-				t.Fatal(err)
-			}
-			got := received(t, b)
-			if got.ID != "nested-forward" || got.Channel != "G1" || got.Username != "Sender" ||
-				got.UserID != "OPENID_TEST" || got.Text != "[聊天记录]" || len(got.Extra["file"]) != 1 {
-				t.Fatalf("nested event was dropped or lost its source: %+v", got)
-			}
-			file := got.Extra["file"][0].(config.FileInfo)
-			if file.Name != "qq_forward.md" || file.Data == nil || string(*file.Data) != string(want) {
-				t.Fatalf("nested event Markdown differs: %+v", file)
-			}
-		})
+	q := newMockQQ(t)
+	b := newTestBridge(t, q, "")
+	q.mu.Lock()
+	socket := q.sockets[len(q.sockets)-1]
+	q.mu.Unlock()
+	if err := socket.write(event); err != nil {
+		t.Fatal(err)
+	}
+	got := received(t, b)
+	if got.ID != "nested-forward" || got.Channel != "G1" || got.Username != "Sender" ||
+		got.UserID != "OPENID_TEST" || got.Text != "[聊天记录]" || len(got.Extra["file"]) != 1 {
+		t.Fatalf("nested event was dropped or lost its source: %+v", got)
+	}
+	file := got.Extra["file"][0].(config.FileInfo)
+	if file.Name != "qq_forward.md" || file.Data == nil || string(*file.Data) != string(want) {
+		t.Fatalf("nested event Markdown differs: %+v", file)
 	}
 }
 
@@ -245,7 +208,7 @@ func TestType102ContentCreatesMarkdownFile(t *testing.T) {
 func testType102ContentCreatesMarkdownFile(t *testing.T, title string) {
 	t.Helper()
 	q := newMockQQ(t)
-	b := newTestBridge(t, q, "RenderedForwardCopies=2")
+	b := newTestBridge(t, q, "")
 	message := testMessage("formatted", "G1", strings.Replace(renderedFixture, "[群聊的聊天记录]", title, 1))
 	message.Type = 102
 	q.push(t, "GROUP_MESSAGE_CREATE", message)
@@ -260,7 +223,7 @@ func testType102ContentCreatesMarkdownFile(t *testing.T, title string) {
 	text := string(*file.Data)
 	if strings.Count(text, "# Alice\n") != 1 || !strings.Contains(text, "# Bob\nhello @Bob\n") ||
 		!strings.Contains(text, "![photo.png](https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=first&spec=0)") {
-		t.Fatalf("Markdown lost authors, literal mentions, attachments or copy handling: %s", text)
+		t.Fatalf("Markdown lost authors, literal mentions or attachments: %s", text)
 	}
 }
 
@@ -292,7 +255,7 @@ func TestRenderedTranscriptMarkdownContent(t *testing.T) {
 摘要: [聊天记录]
 [发送者] 用户丁
 `
-	file := transcriptFile(renderedTranscript("sample", text, 1))
+	file := transcriptFile(renderedTranscript("sample", text))
 	markdown := string(*file.Data)
 	for _, want := range []string{
 		"# 用户甲\n![photo.jpg](https://example.org/photo.jpg?rkey=original&spec=0)\n",
@@ -314,7 +277,7 @@ func TestRenderedTranscriptRequiresTitleAndRecords(t *testing.T) {
 		"[示例用户的聊天记录] ordinary text\n=== 消息 1 ===\n[消息内容] hello",
 		"ordinary text\n[示例用户的聊天记录]\n=== 消息 1 ===\n[消息内容] hello",
 	} {
-		if got := renderedTranscript("ordinary", text, 1); len(got.Nodes) != 0 {
+		if got := renderedTranscript("ordinary", text); len(got.Nodes) != 0 {
 			t.Fatalf("text without a transcript title and records was converted: %q", text)
 		}
 	}

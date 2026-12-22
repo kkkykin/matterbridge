@@ -84,9 +84,6 @@ func (b *Bridge) Connect() error {
 	if b.IsKeySet("PassiveReplyLimit") && limit != 5 && limit != 50 {
 		return errors.New("QQ official PassiveReplyLimit must be 5 or 50")
 	}
-	if copies := b.GetInt("RenderedForwardCopies"); b.IsKeySet("RenderedForwardCopies") && copies != 1 && copies != 2 {
-		return errors.New("QQ official RenderedForwardCopies must be 1 or 2")
-	}
 	base := strings.TrimRight(b.GetString("APIURL"), "/")
 	if base == "" {
 		base = apiEndpoint
