@@ -222,6 +222,25 @@ channel="G1"
 	if transcript != "# Rendered Author\nrendered first\n![animation.jpg](https://multimedia.nt.qq.com.cn/download?fileid=same&rkey=first&spec=0)\n\n# Other Author\nrendered second\n" {
 		t.Fatalf("rendered transcript leaked duplicates or lost attribution: %s", transcript)
 	}
+	// Replay a content-only event with three nested record levels and replies.
+	nested, err := os.ReadFile("../../../qqofficial/testdata/nested-forward.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(nested, &event); err != nil {
+		t.Fatal(err)
+	}
+	event["s"] = 9
+	client.send(t, event)
+	transcript = readTranscript()
+	want, err := os.ReadFile("../../../qqofficial/testdata/nested-forward.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if transcript != string(want) {
+		t.Fatalf("nested transcript lost hierarchy or content: %s", transcript)
+	}
 	t.Logf("PASS: UseMarkdown=%t, QQ official REST/gateway, Ergo RELAYMSG, mentions, bidirectional replies and Markdown transcript downloads", useMarkdown)
 }
 

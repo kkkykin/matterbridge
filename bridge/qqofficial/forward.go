@@ -10,6 +10,7 @@ import (
 
 var recordTitle = regexp.MustCompile(`^\[[^\r\n]+的聊天记录\](?:\r?\n|$)`)
 var recordHeading = regexp.MustCompile(`(?m)^===\s*消息\s+\d+\s*===\s*$`)
+var relatedRecordHeading = regexp.MustCompile(`(?m)^---[ \t]*第\d+条[ \t]*---[ \t]*$`)
 var recordAttachment = regexp.MustCompile(`^\[附件\d+\]`)
 var recordURL = regexp.MustCompile(`https?://[^\s)]+`)
 
@@ -35,34 +36,7 @@ func renderedTranscript(id, text string, copies int) *config.MessageForward {
 		if i+1 < len(positions) {
 			end = positions[i+1][0]
 		}
-		name := "未知作者"
-		var lines []string
-		for _, line := range strings.Split(text[heading[1]:end], "\n") {
-			switch {
-			case strings.HasPrefix(line, "[发送者]"):
-				if author := cleanName(strings.TrimPrefix(line, "[发送者]")); author != "" {
-					name = author
-				}
-			case strings.HasPrefix(line, "[消息内容]"):
-				lines = append(lines, strings.TrimPrefix(strings.TrimPrefix(line, "[消息内容]"), " "))
-			case recordAttachment.MatchString(line):
-				lines = append(lines, renderedAttachment(line))
-			default:
-				lines = append(lines, line)
-			}
-		}
-		body := strings.TrimSpace(strings.Join(lines, "\n"))
-		body = incomingTokens.ReplaceAllStringFunc(body, func(token string) string {
-			match := incomingTokens.FindStringSubmatch(token)
-			if match[3] != "" {
-				return faceText(match[3], match[4])
-			}
-			return token
-		})
-		if strings.Contains(body, "合并转发消息") && strings.Contains(body, "[聊天记录]") {
-			body += "\n[嵌套转发：平台仅下发摘要，未提供内部记录]"
-		}
-		nodes = append(nodes, config.ForwardNode{Username: name, Text: body})
+		nodes = append(nodes, renderedRecord(text[heading[1]:end]))
 	}
 	// This workaround is opt-in: genuine repeated messages remain intact by
 	// default. Collapse a confirmed number of copies only if the entire sequence
@@ -80,12 +54,17 @@ func renderedTranscript(id, text string, copies int) *config.MessageForward {
 		}
 	}
 	remaining := 128 << 10
+	records := 200
 	truncated := len(positions) > 400
 	for _, node := range nodes {
-		if len(forward.Nodes) >= 200 || remaining <= 0 {
+		if records <= 0 || remaining <= 0 {
 			truncated = true
 			break
 		}
+		records--
+		var nestedTruncated bool
+		node.Text, nestedTruncated = renderedForwardBody(node.Text, 1, &records)
+		truncated = truncated || nestedTruncated
 		clipped := len(node.Text) > remaining
 		node.Text = truncateText(node.Text, remaining)
 		remaining -= len(node.Text)
@@ -99,6 +78,84 @@ func renderedTranscript(id, text string, copies int) *config.MessageForward {
 		forward.Nodes = append(forward.Nodes, config.ForwardNode{Text: "[聊天记录已截断]"})
 	}
 	return forward
+}
+
+func renderedRecord(text string) config.ForwardNode {
+	node := config.ForwardNode{Username: "未知作者"}
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		switch {
+		case strings.HasPrefix(line, "[发送者]"):
+			if author := cleanName(strings.TrimPrefix(line, "[发送者]")); author != "" {
+				node.Username = author
+			}
+		case strings.HasPrefix(line, "[消息内容]"):
+			lines = append(lines, strings.TrimPrefix(strings.TrimPrefix(line, "[消息内容]"), " "))
+		case recordAttachment.MatchString(line):
+			lines = append(lines, renderedAttachment(line))
+		default:
+			lines = append(lines, line)
+		}
+	}
+	node.Text = incomingTokens.ReplaceAllStringFunc(strings.TrimSpace(strings.Join(lines, "\n")), func(token string) string {
+		match := incomingTokens.FindStringSubmatch(token)
+		if match[3] != "" {
+			return faceText(match[3], match[4])
+		}
+		return token
+	})
+	return node
+}
+
+// Related records use one extra indentation level for each nested message.
+// Expand merged forwards only; reply previews remain part of their message.
+func renderedForwardBody(text string, level int, records *int) (string, bool) {
+	parts := strings.SplitN(text, "\n[关联消息]\n", 2)
+	merged := false
+	for _, line := range strings.Split(parts[0], "\n") {
+		if line == "[消息类型] 合并转发消息" || line == "[卡片消息] 合并转发消息" {
+			merged = true
+			break
+		}
+	}
+	if merged && len(parts) == 2 {
+		positions := relatedRecordHeading.FindAllStringIndex(parts[1], 201)
+		if len(positions) > 0 && strings.TrimSpace(parts[1][:positions[0][0]]) == "" {
+			var body strings.Builder
+			body.WriteString(strings.TrimSpace(parts[0]))
+			truncated := false
+			for i, heading := range positions {
+				if level >= 8 || *records <= 0 {
+					truncated = true
+					break
+				}
+				end := len(parts[1])
+				if i+1 < len(positions) {
+					end = positions[i+1][0]
+				}
+				lines := strings.Split(parts[1][heading[1]:end], "\n")
+				for j, line := range lines {
+					if strings.HasPrefix(line, "    ") {
+						lines[j] = strings.TrimPrefix(line, "    ")
+					} else {
+						lines[j] = strings.TrimPrefix(line, "\t")
+					}
+				}
+				node := renderedRecord(strings.Join(lines, "\n"))
+				*records--
+				var nestedTruncated bool
+				node.Text, nestedTruncated = renderedForwardBody(node.Text, level+1, records)
+				truncated = truncated || nestedTruncated
+				body.WriteString("\n\n" + strings.Repeat("#", min(level+1, 6)) + " " + escapeMarkdown(node.Username) + "\n")
+				body.WriteString(node.Text)
+			}
+			return body.String(), truncated
+		}
+	}
+	if strings.Contains(text, "合并转发消息") && strings.Contains(text, "[聊天记录]") {
+		text += "\n[嵌套转发：平台仅下发摘要，未提供内部记录]"
+	}
+	return text, false
 }
 
 func renderedAttachment(line string) string {

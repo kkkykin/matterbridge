@@ -1,0 +1,28 @@
+{
+  "d": {
+    "author": {
+      "avatar": "https://example.org/avatar.png",
+      "bot": false,
+      "id": "U1",
+      "member_nickname": "Sender",
+      "member_openid": "OPENID_TEST",
+      "member_role": "owner",
+      "union_openid": "",
+      "username": "Sender"
+    },
+    "content": "[群聊的聊天记录]\n=== 消息 1 ===\n[消息内容] 6\n[发送者] Sender\n\n=== 消息 2 ===\n[消息内容] [群聊的聊天记录]\n[发送者] Sender\n[消息类型] 合并转发消息\n[关联消息]\n--- 第1条 ---\n    [消息内容] 5\n    [发送者] Sender\n--- 第2条 ---\n    [消息内容] [群聊的聊天记录]\n    [发送者] Sender\n    [消息类型] 合并转发消息\n    [关联消息]\n    --- 第1条 ---\n        [消息内容] 1\n        [发送者] Sender\n    --- 第2条 ---\n        [消息内容] 2\n        [发送者] Sender\n    --- 第3条 ---\n        [消息内容] 3\n        [发送者] Sender\n    --- 第4条 ---\n        [消息内容] 4\n        [发送者] Sender\n    --- 第5条 ---\n        [消息内容] 5\n        [发送者] Sender\n    --- 第6条 ---\n        [消息内容] 回复 3\n        [发送者] Sender\n        [关联消息]\n        --- 第1条 ---\n            [消息内容] 3\n            [消息类型] 引用消息\n    --- 第7条 ---\n        [消息内容] 回复 2\n        [发送者] Sender\n        [关联消息]\n        --- 第1条 ---\n            [消息内容] 2\n            [消息类型] 引用消息\n    --- 第8条 ---\n        [消息内容] [合并转发]该消息不支持查看\n        [发送者] Sender\n",
+    "group_id": "legacy-group",
+    "group_openid": "G1",
+    "id": "nested-forward",
+    "message_scene": {
+      "ext": ["msg_idx=REFIDX_nested_forward"],
+      "source": "default"
+    },
+    "message_type": 102,
+    "timestamp": "2025-01-01T00:00:00Z"
+  },
+  "id": "GROUP_MESSAGE_CREATE:nested-forward",
+  "op": 0,
+  "s": 2,
+  "t": "GROUP_MESSAGE_CREATE"
+}
