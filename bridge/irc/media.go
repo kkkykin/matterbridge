@@ -326,7 +326,14 @@ func (b *Birc) downloadMediaLink(ctx context.Context, token string, link ircMedi
 
 	file, err := b.downloadMedia(ctx, u, name)
 	if err != nil {
-		b.Log.Warn("IRC media download failed; relaying link")
+		// HTTP errors include the request URL, which may contain credentials.
+		// Log the host and underlying cause without exposing the full URL.
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
+
+		b.Log.WithField("host", u.Hostname()).WithError(err).Warn("IRC media download failed; relaying link")
 	}
 
 	return file
@@ -391,6 +398,9 @@ func (b *Birc) downloadMedia(ctx context.Context, u *url.URL, name string) (conf
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return file, err
+	}
+	if userAgent := b.GetString("MediaLinkUserAgent"); userAgent != "" {
+		req.Header.Set("User-Agent", userAgent)
 	}
 
 	resp, err := b.media.client.Do(req)

@@ -2,6 +2,7 @@
 package birc
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -98,6 +99,56 @@ func TestIRCMediaAttachmentAndReplyFallback(t *testing.T) {
 	}
 }
 
+func TestIRCMediaUserAgent(t *testing.T) {
+	const browserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0"
+	agents := make(chan string, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agent := r.UserAgent()
+		agents <- agent
+		if agent != browserAgent {
+			http.Error(w, "User-Agent rejected", http.StatusForbidden)
+			return
+		}
+		_, _ = io.WriteString(w, "image")
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct {
+		name, agent, wantAgent string
+		set                    bool
+	}{
+		{name: "unset", wantAgent: "Go-http-client/1.1"},
+		{name: "empty", set: true, wantAgent: "Go-http-client/1.1"},
+		{name: "browser", set: true, agent: browserAgent, wantAgent: browserAgent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := mediaTestBridge(t, server)
+			if tc.set {
+				b.Config.Config.SetVal("irc.test.MediaLinkUserAgent", tc.agent)
+			}
+			address := server.URL + "/preview"
+			b.handlePrivMsg(b.i, mediaEvent("[test-token]("+address+")"))
+			if agent := <-agents; agent != tc.wantAgent {
+				t.Fatalf("unexpected User-Agent: %q, want %q", agent, tc.wantAgent)
+			}
+			message := <-b.Remote
+			if tc.agent == "" {
+				if message.Text != address || len(message.Extra["file"]) != 0 {
+					t.Fatalf("rejected User-Agent lost fallback URL: %+v", message)
+				}
+				return
+			}
+			if message.Text != "" || len(message.Extra["file"]) != 1 {
+				t.Fatalf("configured User-Agent did not download attachment: %+v", message)
+			}
+			file := message.Extra["file"][0].(config.FileInfo)
+			if file.Data == nil || string(*file.Data) != "image" || file.URL != address {
+				t.Fatalf("configured User-Agent changed attachment: %+v", file)
+			}
+		})
+	}
+}
+
 //nolint:funlen,gocyclo // Keep the failure table and its HTTP fixture together.
 func TestIRCMediaFailuresStripToken(t *testing.T) {
 	var requests atomic.Int64
@@ -108,6 +159,8 @@ func TestIRCMediaFailuresStripToken(t *testing.T) {
 		switch r.URL.Path {
 		case "/missing":
 			http.NotFound(w, r)
+		case "/forbidden":
+			http.Error(w, "Cloudflare blocked", http.StatusForbidden)
 		case "/redirect":
 			http.Redirect(w, r, "/ok", http.StatusFound)
 		case "/large":
@@ -133,12 +186,14 @@ func TestIRCMediaFailuresStripToken(t *testing.T) {
 		name, target, token string
 		configure           func(*Birc)
 		request             bool
+		wantLog             string
 	}{
-		{name: "HTTP status", target: "/missing", request: true},
-		{name: "redirect", target: "/redirect", request: true},
-		{name: "content length", target: "/large", request: true},
-		{name: "chunked limit", target: "/chunked", request: true},
-		{name: "timeout", target: "/timeout", request: true, configure: func(b *Birc) { b.Config.Config.SetVal("irc.test.MediaLinkTimeout", 1) }},
+		{name: "HTTP status", target: "/missing", request: true, wantLog: "HTTP status 404"},
+		{name: "HTTP forbidden", target: "/forbidden?secret=private", request: true, wantLog: "HTTP status 403"},
+		{name: "redirect", target: "/redirect?secret=private", request: true, wantLog: "redirects are disabled"},
+		{name: "content length", target: "/large", request: true, wantLog: "exceeds MediaDownloadSize"},
+		{name: "chunked limit", target: "/chunked", request: true, wantLog: "exceeds MediaDownloadSize"},
+		{name: "timeout", target: "/timeout?secret=private", request: true, wantLog: "context deadline exceeded", configure: func(b *Birc) { b.Config.Config.SetVal("irc.test.MediaLinkTimeout", 1) }},
 		{name: "wrong token", target: "/ok", token: "wrong-token"},
 		{name: "unlisted host", target: "https://unlisted.example/a"},
 		{name: "HTTP scheme", target: "http://127.0.0.1/a"},
@@ -146,7 +201,7 @@ func TestIRCMediaFailuresStripToken(t *testing.T) {
 		{name: "invalid URL", target: "https://127.0.0.1/%zz"},
 		{name: "unlisted account", target: "/ok", configure: func(b *Birc) { b.Config.Config.SetVal("irc.test.MediaLinkAccounts", []string{"trusted"}) }},
 		{name: "blacklist", target: "/blocked.html", configure: func(b *Birc) { b.Config.Config.SetVal("irc.test.MediaDownloadBlacklist", []string{`\.html$`}) }},
-		{name: "header blacklist", target: "/header", request: true, configure: func(b *Birc) { b.Config.Config.SetVal("irc.test.MediaDownloadBlacklist", []string{`\.html$`}) }},
+		{name: "header blacklist", target: "/header", request: true, wantLog: "MediaDownloadBlacklist", configure: func(b *Birc) { b.Config.Config.SetVal("irc.test.MediaDownloadBlacklist", []string{`\.html$`}) }},
 		{name: "unconfigured channel", target: "/ok", configure: func(b *Birc) { b.channels = map[string]bool{} }},
 		{name: "concurrency limit", target: "/ok", configure: func(b *Birc) {
 			for range cap(b.media.downloads) {
@@ -156,6 +211,8 @@ func TestIRCMediaFailuresStripToken(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := mediaTestBridge(t, server)
+			var logs bytes.Buffer
+			b.Log.Logger.SetOutput(&logs)
 			if tc.configure != nil {
 				tc.configure(b)
 			}
@@ -186,6 +243,13 @@ func TestIRCMediaFailuresStripToken(t *testing.T) {
 
 			if got := requests.Load() - before; got != wantRequests {
 				t.Fatalf("made %d requests, want %d", got, wantRequests)
+			}
+
+			if tc.wantLog != "" && (!strings.Contains(logs.String(), tc.wantLog) || !strings.Contains(logs.String(), "host=127.0.0.1")) {
+				t.Fatalf("download failure missing host or reason %q: %s", tc.wantLog, logs.String())
+			}
+			if strings.Contains(logs.String(), target) || strings.Contains(logs.String(), token) || strings.Contains(logs.String(), "secret=private") {
+				t.Fatalf("download log exposed the URL or token: %s", logs.String())
 			}
 		})
 	}

@@ -28,6 +28,8 @@ BotMentionTarget = "alice"
 # MediaUploadPath = "/srv/matterbridge/upload"
 # MediaLinkAccounts = ["alice"] # Ergo login accounts, not nicks.
 # MediaDownloadSize = 10485760
+# Optional User-Agent for HTTP media downloads, including hosts that reject Go's default.
+# MediaLinkUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0"
 
 [[gateway]]
 name = "irc-qq"

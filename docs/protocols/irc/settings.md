@@ -334,6 +334,11 @@ MediaLinkToken = "replace-media-token"
 MediaLinkHostRegex = 'litter\.catbox\.moe|cdn[0-9]+\.example\.com'
 ```
 
+Set `MediaLinkUserAgent` under the IRC account to override the `User-Agent`
+header for these HTTP downloads. An unset or empty value keeps Go's default
+`Go-http-client/1.1`. Some hosts reject that default but accept a browser's
+User-Agent; use the full value accepted by the host.
+
 When enabled, HTTP(S) Markdown links have their label stripped before validation.
 Successful links become attachments in source order; text is retained and failed
 links remain as URLs, without the token. Bare URLs are unchanged. Up to four files
